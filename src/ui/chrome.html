@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  :root {
+    --toolbar-bg: #1f1f22;
+    --tabstrip-bg: #161618;
+    --tab-active: #2c2c30;
+    --tab-hover: rgba(255, 255, 255, 0.06);
+    --omnibox-bg: #2c2c30;
+    --omnibox-focus: #19191c;
+    --border: rgba(255, 255, 255, 0.09);
+    --divider: rgba(255, 255, 255, 0.1);
+    --text: #f5f5f7;
+    --muted: #98989f;
+    --accent: #e879a0;
+    --accent-ring: rgba(232, 121, 160, 0.25);
+    --shield-on: #30d158;
+    --shield-off: #ff453a;
+  }
+  :root.light {
+    --toolbar-bg: #f5f5f7;
+    --tabstrip-bg: #e8e8ec;
+    --tab-active: #ffffff;
+    --tab-hover: rgba(0, 0, 0, 0.045);
+    --omnibox-bg: #e7e7eb;
+    --omnibox-focus: #ffffff;
+    --border: rgba(0, 0, 0, 0.1);
+    --divider: rgba(0, 0, 0, 0.1);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #db2777;
+    --accent-ring: rgba(219, 39, 119, 0.18);
+    --shield-on: #248a3d;
+    --shield-off: #d70015;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--toolbar-bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background-color 0.24s ease, color 0.2s ease;
+  }
+  .chrome {
+    display: flex;
+    flex-direction: column;
+    height: 82px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    transition: border-color 0.24s ease;
+  }
+
+  /* Row 1: Safari Unified Toolbar (48px) */
+  .nav-row {
+    display: grid;
+    grid-template-columns: 1fr minmax(260px, 540px) 1fr;
+    align-items: center;
+    height: 48px;
+    padding: 0 12px;
+    gap: 10px;
+    background: var(--toolbar-bg);
+    transition: background-color 0.24s ease;
+  }
+  .nav-left {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .nav-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+  }
+
+  .icon-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.12s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .icon-btn:hover { background: var(--tab-hover); color: var(--text); }
+  .icon-btn:active { transform: scale(0.9); }
+  .icon-btn svg { width: 15px; height: 15px; transition: transform 0.25s ease; }
+
+  /* Centered Safari Omnibox */
+  .omnibox {
+    display: flex;
+    align-items: center;
+    height: 30px;
+    background: var(--omnibox-bg);
+    border: 1px solid transparent;
+    border-radius: 9px;
+    padding: 0 8px 0 10px;
+    gap: 7px;
+    transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .omnibox:focus-within {
+    background: var(--omnibox-focus);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-ring);
+  }
+  .lock {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+  .lock.secure { color: var(--shield-on); }
+  .lock svg { width: 12px; height: 12px; }
+  .omnibox input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 12.5px;
+    text-align: center;
+    user-select: text;
+  }
+  .omnibox input:focus {
+    text-align: left;
+  }
+  .omnibox input::placeholder { color: var(--muted); }
+  .reload-inline {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  }
+  .reload-inline:hover { background: var(--tab-hover); color: var(--text); }
+  .reload-inline:active { transform: scale(0.88); }
+  .reload-inline svg { width: 13px; height: 13px; }
+  .reload-inline.spinning svg {
+    animation: spin 0.75s linear infinite;
+    color: var(--accent);
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+  }
+
+  .pill-btn {
+    height: 26px;
+    padding: 0 8px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease, border-color 0.2s ease;
+  }
+  .pill-btn:hover { background: var(--tab-hover); color: var(--text); }
+  .pill-btn:active { transform: scale(0.94); }
+  .pill-btn.pulse {
+    animation: shieldPulse 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes shieldPulse {
+    0% { box-shadow: 0 0 0 0 rgba(48, 209, 88, 0.45); }
+    100% { box-shadow: 0 0 0 6px rgba(48, 209, 88, 0); }
+  }
+  .shield-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--shield-on);
+  }
+  .pill-btn.off .shield-dot { background: var(--shield-off); }
+
+  /* Row 2: Safari Full-Width Tab Bar (34px) */
+  .tabs-row {
+    display: flex;
+    align-items: stretch;
+    height: 34px;
+    padding: 4px 8px 0 8px;
+    gap: 2px;
+    background: var(--tabstrip-bg);
+    border-top: 1px solid var(--border);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tabs-row::-webkit-scrollbar { display: none; }
+
+  .tab {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 1 1 0;
+    min-width: 90px;
+    padding: 0 26px 0 10px;
+    border-radius: 7px 7px 0 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease, transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .tab.entering {
+    animation: tabEnter 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .tab.closing {
+    opacity: 0 !important;
+    transform: translateY(3px) scale(0.94);
+    pointer-events: none;
+  }
+  @keyframes tabEnter {
+    from { opacity: 0; transform: translateY(4px) scale(0.96); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .tab:not(.active):not(:last-of-type)::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: 7px;
+    bottom: 7px;
+    width: 1px;
+    background: var(--divider);
+  }
+  .tab:hover { background: var(--tab-hover); color: var(--text); }
+  .tab.active {
+    background: var(--tab-active);
+    color: var(--text);
+    box-shadow: 0 -1px 4px rgba(0, 0, 0, 0.08);
+  }
+  .tab.active::after { display: none; }
+  .tab.sleeping { opacity: 0.52; }
+
+  .tab-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    opacity: 0.5;
+    flex-shrink: 0;
+  }
+  .tab.active .tab-dot { background: var(--accent); opacity: 1; }
+  .tab.loading .tab-dot {
+    background: var(--accent);
+    animation: pulse 0.9s infinite ease-in-out;
+  }
+  @keyframes pulse {
+    0%, 100% { transform: scale(0.8); opacity: 0.4; }
+    50% { transform: scale(1.2); opacity: 1; }
+  }
+  .tab-favicon {
+    width: 13px;
+    height: 13px;
+    border-radius: 3px;
+    object-fit: contain;
+    flex-shrink: 0;
+  }
+  .tab-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .tab-close {
+    position: absolute;
+    right: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
+    text-align: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s ease, background 0.12s ease;
+  }
+  .tab:hover .tab-close, .tab.active .tab-close { opacity: 0.7; }
+  .tab-close:hover { background: var(--tab-hover); color: var(--text); opacity: 1 !important; }
+
+  .progress {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    height: 2px;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), #f9a8d4);
+    box-shadow: 0 0 8px var(--accent-ring);
+    opacity: 0;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+    pointer-events: none;
+  }
+  .progress.active {
+    width: 78%;
+    opacity: 1;
+  }
+  .progress.done {
+    width: 100%;
+    opacity: 0;
+  }
+</style>
+</head>
+<body>
+  <div class="chrome">
+    <div class="nav-row">
+      <div class="nav-left">
+        <button class="icon-btn" id="backBtn" title="Back (Alt+Left)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button class="icon-btn" id="fwdBtn" title="Forward (Alt+Right)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <form class="omnibox" id="urlForm">
+        <span class="lock" id="lockIcon"></span>
+        <input id="urlInput" type="text" placeholder="Search or enter website name" spellcheck="false" />
+        <button type="button" class="reload-inline" id="reloadBtn" title="Reload (Ctrl+R)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        </button>
+      </form>
+
+      <div class="nav-right">
+        <button class="pill-btn" id="sleepBtn" title="Sleep inactive tabs (Ctrl+Shift+S)">
+          <span id="sleepLabel">RAM Lite</span>
+        </button>
+        <button class="pill-btn" id="adblockBtn" title="Sen Shield (Ad & Tracker Blocker)">
+          <span class="shield-dot"></span>
+          <span id="adblockLabel">0</span>
+        </button>
+        <button class="icon-btn" id="themeBtn" title="Toggle Dark/Light Theme"></button>
+        <button class="icon-btn" id="settingsBtn" title="Settings (Ctrl+,)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>
+        </button>
+        <button class="icon-btn" id="newTabBtn" title="New Tab (Ctrl+T)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="tabs-row" id="tabs"></div>
+    <div class="progress" id="progressBar"></div>
+  </div>
+
+<script>
+  let __senIpcFrame = null;
+  const send = (msg) => {
+    try {
+      if (!__senIpcFrame) {
+        __senIpcFrame = document.createElement('iframe');
+        __senIpcFrame.style.display = 'none';
+        document.body.appendChild(__senIpcFrame);
+      }
+      __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify(msg));
+    } catch {}
+  };
+
+  const SVG_LOCK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+  const SVG_LOTUS = '<svg viewBox="0 0 64 64" fill="none"><path d="M32 10C26 20 24 30 32 42C40 30 38 20 32 10Z" fill="#E879A0"/><path d="M32 42C20 36 14 26 16 17C23 21 28 29 32 42Z" fill="#E879A0" fill-opacity=".72"/><path d="M32 42C44 36 50 26 48 17C41 21 36 29 32 42Z" fill="#E879A0" fill-opacity=".72"/><path d="M32 43C18 43 9 36 8 27C16 29 24 34 32 43Z" fill="#E879A0" fill-opacity=".48"/><path d="M32 43C46 43 55 36 56 27C48 29 40 34 32 43Z" fill="#E879A0" fill-opacity=".48"/></svg>';
+  const SEN_FAVICON_URI = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path d="M32 10C26 20 24 30 32 42C40 30 38 20 32 10Z" fill="#E879A0"/><path d="M32 42C20 36 14 26 16 17C23 21 28 29 32 42Z" fill="#E879A0" fill-opacity=".72"/><path d="M32 42C44 36 50 26 48 17C41 21 36 29 32 42Z" fill="#E879A0" fill-opacity=".72"/><path d="M32 43C18 43 9 36 8 27C16 29 24 34 32 43Z" fill="#E879A0" fill-opacity=".48"/><path d="M32 43C46 43 55 36 56 27C48 29 40 34 32 43Z" fill="#E879A0" fill-opacity=".48"/></svg>');
+  const SVG_MOON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  const SVG_SUN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>';
+
+  const tabsEl = document.getElementById('tabs');
+  const urlInput = document.getElementById('urlInput');
+  const lockIcon = document.getElementById('lockIcon');
+  const progressBar = document.getElementById('progressBar');
+  const adblockBtn = document.getElementById('adblockBtn');
+  const adblockLabel = document.getElementById('adblockLabel');
+  const sleepLabel = document.getElementById('sleepLabel');
+  const themeBtn = document.getElementById('themeBtn');
+  const reloadBtn = document.getElementById('reloadBtn');
+
+  let knownTabIds = new Set();
+  let wasLoading = false;
+  let prevBlockedCount = 0;
+  let progressFinishTimer = null;
+
+  document.getElementById('backBtn').onclick = () => send({ type: 'back' });
+  document.getElementById('fwdBtn').onclick = () => send({ type: 'forward' });
+  reloadBtn.onclick = () => send({ type: 'reload' });
+  document.getElementById('sleepBtn').onclick = () => send({ type: 'sleep_inactive' });
+  document.getElementById('newTabBtn').onclick = () => send({ type: 'new_tab' });
+  adblockBtn.onclick = () => send({ type: 'toggle_adblock' });
+  themeBtn.onclick = () => send({ type: 'toggle_theme' });
+  document.getElementById('settingsBtn').onclick = () => send({ type: 'open_settings' });
+
+  document.getElementById('urlForm').onsubmit = (e) => {
+    e.preventDefault();
+    const val = urlInput.value.trim();
+    if (val) send({ type: 'navigate', url: val });
+    urlInput.blur();
+  };
+
+  urlInput.addEventListener('focus', () => urlInput.select());
+
+  window.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      urlInput.focus();
+      urlInput.select();
+    } else if (mod && e.key.toLowerCase() === 't') {
+      e.preventDefault();
+      send({ type: 'new_tab' });
+    } else if (mod && e.key.toLowerCase() === 'w') {
+      e.preventDefault();
+      send({ type: 'close_active_tab' });
+    } else if (mod && e.key.toLowerCase() === 'r') {
+      e.preventDefault();
+      send({ type: 'reload' });
+    } else if (mod && e.key === ',') {
+      e.preventDefault();
+      send({ type: 'open_settings' });
+    }
+  });
+
+  window.__focusUrlBar = () => {
+    urlInput.focus();
+    urlInput.select();
+  };
+
+  window.__renderState = (state) => {
+    document.documentElement.classList.toggle('light', !state.dark_mode);
+    themeBtn.innerHTML = state.dark_mode ? SVG_MOON : SVG_SUN;
+
+    adblockBtn.classList.toggle('off', !state.adblock_enabled);
+    adblockLabel.textContent = state.adblock_enabled ? `${state.blocked_count}` : 'Off';
+    if (state.blocked_count > prevBlockedCount) {
+      adblockBtn.classList.remove('pulse');
+      void adblockBtn.offsetWidth;
+      adblockBtn.classList.add('pulse');
+    }
+    prevBlockedCount = state.blocked_count;
+    sleepLabel.textContent = state.sleeping_count > 0 ? `Sleep ${state.sleeping_count}` : 'RAM Lite';
+
+    const active = state.tabs.find(t => t.id === state.active_id);
+    if (active) {
+      if (document.activeElement !== urlInput) {
+        urlInput.value = active.url === 'sen://newtab' ? '' : active.url;
+      }
+      const isHttps = active.url.startsWith('https://');
+      lockIcon.classList.toggle('secure', isHttps);
+      lockIcon.innerHTML = isHttps ? SVG_LOCK : SVG_LOTUS;
+      reloadBtn.classList.toggle('spinning', !!active.loading);
+
+      if (active.loading) {
+        clearTimeout(progressFinishTimer);
+        progressBar.classList.remove('done');
+        progressBar.classList.add('active');
+      } else if (wasLoading) {
+        progressBar.classList.remove('active');
+        progressBar.classList.add('done');
+        progressFinishTimer = setTimeout(() => {
+          progressBar.classList.remove('done');
+        }, 320);
+      }
+      wasLoading = !!active.loading;
+    }
+
+    const nextIds = new Set();
+    tabsEl.innerHTML = '';
+    for (const tab of state.tabs) {
+      nextIds.add(tab.id);
+      const isNew = knownTabIds.size > 0 && !knownTabIds.has(tab.id);
+
+      const el = document.createElement('div');
+      el.className =
+        'tab' +
+        (tab.id === state.active_id ? ' active' : '') +
+        (tab.loading ? ' loading' : '') +
+        (tab.sleeping ? ' sleeping' : '') +
+        (isNew ? ' entering' : '');
+      el.onclick = () => send({ type: 'switch_tab', id: tab.id });
+
+      let iconEl;
+      if (!tab.loading) {
+        iconEl = document.createElement('img');
+        iconEl.className = 'tab-favicon';
+        iconEl.src = tab.favicon || SEN_FAVICON_URI;
+        iconEl.onerror = () => {
+          iconEl.src = SEN_FAVICON_URI;
+        };
+      } else {
+        iconEl = document.createElement('span');
+        iconEl.className = 'tab-dot';
+      }
+
+      const title = document.createElement('span');
+      title.className = 'tab-title';
+      title.textContent = tab.title || 'New Tab';
+
+      const close = document.createElement('button');
+      close.className = 'tab-close';
+      close.textContent = '×';
+      close.onclick = (e) => {
+        e.stopPropagation();
+        el.classList.add('closing');
+        setTimeout(() => send({ type: 'close_tab', id: tab.id }), 120);
+      };
+
+      el.append(iconEl, title, close);
+      tabsEl.appendChild(el);
+    }
+    knownTabIds = nextIds;
+  };
+
+  send({ type: 'ui_ready' });
+</script>
+</body>
+</html>

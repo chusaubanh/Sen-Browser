@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Settings — Sen Browser</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #1c1c1e;
+      --card: #2c2c2e;
+      --border: rgba(255, 255, 255, 0.085);
+      --text: #f5f5f7;
+      --muted: #98989f;
+      --accent: #e879a0;
+      --input-bg: #2c2c30;
+    }
+
+    :root.light {
+      color-scheme: light;
+      --bg: #f5f5f7;
+      --card: #ffffff;
+      --border: rgba(0, 0, 0, 0.08);
+      --text: #1d1d1f;
+      --muted: #6e6e73;
+      --accent: #db2777;
+      --input-bg: #e9e9ed;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 36px 24px 64px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 720px;
+      margin: 0 auto;
+      animation: fadeUp 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    @keyframes fadeUp {
+      from {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 26px;
+    }
+
+    .header h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .badge {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(232, 121, 160, 0.14);
+      color: var(--accent);
+    }
+
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 18px;
+      margin-bottom: 18px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin: 10px 0 6px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 13px 0;
+      border-top: 1px solid var(--border);
+    }
+
+    .row:first-of-type {
+      border-top: none;
+    }
+
+    .label {
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .desc {
+      font-size: 12px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    select,
+    input[type="text"] {
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    select:focus,
+    input[type="text"]:focus,
+    input[type="password"]:focus,
+    input[type="email"]:focus {
+      border-color: var(--accent);
+    }
+
+    input[type="text"],
+    input[type="password"],
+    input[type="email"] {
+      width: 220px;
+      background-color: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+
+    .btn {
+      background-color: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.14s ease, transform 0.1s ease;
+    }
+    .btn:hover { filter: brightness(1.1); }
+    .btn:active { transform: scale(0.96); }
+    .btn.primary {
+      background-color: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+    .btn-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .profile-card {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 14px 0;
+    }
+    .profile-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      background: rgba(232, 121, 160, 0.2);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 16px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+    .vault-list {
+      max-height: 220px;
+      overflow-y: auto;
+      border-top: 1px solid var(--border);
+      padding-top: 8px;
+      display: none;
+    }
+    .vault-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 4px;
+      font-size: 12.5px;
+      border-bottom: 1px solid var(--border);
+    }
+    .vault-item:last-child { border-bottom: none; }
+    .vault-item a { color: var(--accent); text-decoration: none; }
+    .vault-item a:hover { text-decoration: underline; }
+
+    .switch {
+      position: relative;
+      width: 42px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 0.18s ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 2px;
+      top: 2px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    .switch input:checked+.slider {
+      background: rgba(232, 121, 160, 0.24);
+      border-color: var(--accent);
+    }
+
+    .switch input:checked+.slider::before {
+      transform: translateX(18px);
+      background: var(--accent);
+    }
+
+    .saved-toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      background: var(--card);
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      pointer-events: none;
+    }
+
+    .saved-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="header">
+      <svg width="32" height="32" viewBox="0 0 64 64" fill="none">
+        <path d="M32 10C26 20 24 30 32 42C40 30 38 20 32 10Z" fill="#E879A0" />
+        <path d="M32 42C20 36 14 26 16 17C23 21 28 29 32 42Z" fill="#E879A0" fill-opacity="0.72" />
+        <path d="M32 42C44 36 50 26 48 17C41 21 36 29 32 42Z" fill="#E879A0" fill-opacity="0.72" />
+        <path d="M32 43C18 43 9 36 8 27C16 29 24 34 32 43Z" fill="#E879A0" fill-opacity="0.48" />
+        <path d="M32 43C46 43 55 36 56 27C48 29 40 34 32 43Z" fill="#E879A0" fill-opacity="0.48" />
+      </svg>
+      <h1>Settings</h1>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Appearance & Search</div>
+      <div class="row">
+        <div>
+          <div class="label">Dark Mode</div>
+          <div class="desc">Minimalist dark slate theme with lotus accent</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="dark_mode" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Default Search Engine</div>
+          <div class="desc">Used when typing search queries in the address bar</div>
+        </div>
+        <select id="search_engine">
+          <option value="duck_duck_go">DuckDuckGo</option>
+          <option value="google">Google</option>
+          <option value="bing">Bing</option>
+          <option value="brave">Brave Search</option>
+        </select>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Home / New Tab Page</div>
+          <div class="desc">Use <code>sen://newtab</code> or any custom URL</div>
+        </div>
+        <input type="text" id="home_url" placeholder="sen://newtab" />
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Privacy & RAM Optimization</div>
+      <div class="row">
+        <div>
+          <div class="label">Ad & Tracker Blocker (Shield)</div>
+          <div class="desc">Blocks known ad networks and trackers before loading</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="adblock_enabled" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Auto-Sleep Background Tabs</div>
+          <div class="desc">Releases inactive WebKit views to minimize RAM usage</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="auto_sleep_tabs" />
+          <span class="slider"></span>
+        </label>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Idle Timeout Before Sleep</div>
+          <div class="desc">How long a background tab stays active before sleeping</div>
+        </div>
+        <select id="sleep_timeout_secs">
+          <option value="60">1 minute</option>
+          <option value="180">3 minutes</option>
+          <option value="300">5 minutes</option>
+          <option value="900">15 minutes</option>
+          <option value="1800">30 minutes</option>
+        </select>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Background CPU Limit</div>
+          <div class="desc">WebKit throttling for background tabs (applied to new tabs)</div>
+        </div>
+        <select id="background_cpu_limit">
+          <option value="0.15">Ultra Low (15%)</option>
+          <option value="0.25">Balanced (25%)</option>
+          <option value="0.5">Smooth (50%)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Import from Other Browsers</div>
+      <div class="row">
+        <div>
+          <div class="label">Auto-Import Bookmarks (Chrome / Edge / Brave)</div>
+          <div class="desc">Detects local Chromium bookmarks on this PC</div>
+        </div>
+        <button class="btn primary" id="autoImportBtn">Auto-Import</button>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Import Passwords (CSV)</div>
+          <div class="desc">Standard CSV exported from Chrome, Edge, Firefox, or Safari</div>
+        </div>
+        <div class="btn-group">
+          <input type="file" id="csvFile" accept=".csv" style="display:none" />
+          <button class="btn" id="importCsvBtn">Choose CSV…</button>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Import Bookmarks (HTML / JSON)</div>
+          <div class="desc">Bookmarks HTML export or Chromium JSON file</div>
+        </div>
+        <div class="btn-group">
+          <input type="file" id="bmFile" accept=".html,.htm,.json" style="display:none" />
+          <button class="btn" id="importBmBtn">Choose File…</button>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Local Encrypted Vault</div>
+          <div class="desc" id="vaultSummary">0 passwords · 0 bookmarks</div>
+        </div>
+        <div class="btn-group">
+          <input type="password" id="vault_passphrase" placeholder="Vault / E2EE passphrase" />
+          <button class="btn" id="toggleVaultBtn">View Data</button>
+        </div>
+      </div>
+      <div class="vault-list" id="vaultList"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Sen Account & Cross-Device Sync (E2EE)</div>
+      <div class="profile-card" id="profileCard">
+        <div class="profile-left">
+          <div class="avatar" id="profileAvatar">S</div>
+          <div>
+            <div class="label" id="profileEmail">user@example.com</div>
+            <div class="desc" id="profileMeta">Device · Sync status</div>
+          </div>
+        </div>
+        <div class="btn-group">
+          <button class="btn primary" id="profilePushBtn">Push Sync</button>
+          <button class="btn" id="profilePullBtn">Pull Sync</button>
+          <button class="btn" id="profileLogoutBtn">Sign Out</button>
+        </div>
+      </div>
+      <div id="authFormWrap">
+        <div class="row">
+          <div>
+            <div class="label">Sync Server URL</div>
+            <div class="desc">Leave blank for Local Account, or enter your Sync Server URL</div>
+          </div>
+          <input type="text" id="sync_server" placeholder="http://127.0.0.1:8787 (optional)" />
+        </div>
+        <div class="row">
+          <div>
+            <div class="label">Account Email & Password</div>
+            <div class="desc" id="accountStatus">Not signed in</div>
+          </div>
+          <div class="btn-group">
+            <input type="email" id="sync_email" placeholder="you@example.com" style="width:170px" />
+            <input type="password" id="sync_password" placeholder="Account password" style="width:150px" />
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <div class="label">Account Actions</div>
+            <div class="desc" id="syncMessage">Data is encrypted locally before upload</div>
+          </div>
+          <div class="btn-group">
+            <button class="btn" id="registerBtn">Register</button>
+            <button class="btn primary" id="loginBtn">Sign In</button>
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <div class="label">Offline Encrypted Sync File (.sen-sync)</div>
+          <div class="desc">Export or import encrypted bundle via OneDrive / Drive / USB</div>
+        </div>
+        <div class="btn-group">
+          <button class="btn" id="exportSyncBtn">Export .sen-sync</button>
+          <input type="file" id="syncFile" accept=".sen-sync,.json" style="display:none" />
+          <button class="btn" id="importSyncBtn">Import .sen-sync</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Shortcuts</div>
+      <div class="row">
+        <div class="label">New Tab / Close Tab / Settings</div>
+        <div class="desc"><code>Ctrl+T</code> · <code>Ctrl+W</code> · <code>Ctrl+,</code></div>
+      </div>
+      <div class="row">
+        <div class="label">Address Bar / Reload / Sleep Tabs</div>
+        <div class="desc"><code>Ctrl+L</code> · <code>Ctrl+R</code> · <code>Ctrl+Shift+S</code></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="saved-toast" id="toast">Settings saved</div>
+
+  <script>
+    let __senIpcFrame = null;
+    const send = (msg) => {
+      try {
+        if (!__senIpcFrame) {
+          __senIpcFrame = document.createElement('iframe');
+          __senIpcFrame.style.display = 'none';
+          document.body.appendChild(__senIpcFrame);
+        }
+        __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify(msg));
+      } catch { }
+    };
+
+    const fields = {
+      dark_mode: document.getElementById('dark_mode'),
+      adblock_enabled: document.getElementById('adblock_enabled'),
+      auto_sleep_tabs: document.getElementById('auto_sleep_tabs'),
+      sleep_timeout_secs: document.getElementById('sleep_timeout_secs'),
+      background_cpu_limit: document.getElementById('background_cpu_limit'),
+      search_engine: document.getElementById('search_engine'),
+      home_url: document.getElementById('home_url'),
+    };
+
+    const toast = document.getElementById('toast');
+    let toastTimer = null;
+    const showSaved = () => {
+      toast.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.remove('show'), 1400);
+    };
+
+    window.__loadSettings = (cfg) => {
+      document.documentElement.classList.toggle('light', !cfg.dark_mode);
+      fields.dark_mode.checked = !!cfg.dark_mode;
+      fields.adblock_enabled.checked = !!cfg.adblock_enabled;
+      fields.auto_sleep_tabs.checked = !!cfg.auto_sleep_tabs;
+      fields.sleep_timeout_secs.value = String(cfg.sleep_timeout_secs || 300);
+      fields.background_cpu_limit.value = String(cfg.background_cpu_limit || 0.25);
+      fields.search_engine.value = cfg.search_engine || 'duck_duck_go';
+      fields.home_url.value = cfg.home_url || 'sen://newtab';
+    };
+
+    window.__updateSyncStatus = (info) => {
+      const vs = document.getElementById('vaultSummary');
+      if (vs && info.cred_count !== undefined) {
+        vs.textContent = `${info.cred_count} passwords · ${info.bm_count} bookmarks`;
+      }
+      const signedIn = !!(info.account_email && info.account_email.length > 0);
+      document.getElementById('profileCard').style.display = signedIn ? 'flex' : 'none';
+      document.getElementById('authFormWrap').style.display = signedIn ? 'none' : 'block';
+      if (signedIn) {
+        document.getElementById('profileAvatar').textContent = info.account_email[0].toUpperCase();
+        document.getElementById('profileEmail').textContent = info.account_email;
+        const srv = info.server_url === 'local' ? 'Local Account' : info.server_url;
+        const dev = info.device_name || 'This PC';
+        document.getElementById('profileMeta').textContent = `${dev} · ${srv}`;
+      } else {
+        const acc = document.getElementById('accountStatus');
+        if (acc) acc.textContent = 'Not signed in';
+      }
+      const sm = document.getElementById('syncMessage');
+      if (sm && info.toast) {
+        sm.textContent = info.toast;
+        sm.style.color = info.is_error ? '#ff453a' : 'var(--accent)';
+      }
+      if (info.toast) {
+        toast.textContent = info.toast;
+        showSaved();
+      }
+    };
+
+    window.__renderVaultItems = (items) => {
+      const list = document.getElementById('vaultList');
+      list.innerHTML = '';
+      if ((!items.credentials || !items.credentials.length) && (!items.bookmarks || !items.bookmarks.length)) {
+        list.innerHTML = '<div class="desc" style="padding:8px 4px">No imported passwords or bookmarks yet.</div>';
+        return;
+      }
+      for (const c of (items.credentials || []).slice(0, 50)) {
+        const row = document.createElement('div');
+        row.className = 'vault-item';
+        const left = document.createElement('div');
+        left.innerHTML = `<strong>${c.name}</strong> <span class="desc">(${c.username})</span>`;
+        const btn = document.createElement('button');
+        btn.className = 'btn';
+        btn.textContent = 'Copy Pass';
+        btn.onclick = () => {
+          navigator.clipboard?.writeText(c.password);
+          btn.textContent = 'Copied';
+          setTimeout(() => btn.textContent = 'Copy Pass', 1200);
+        };
+        row.append(left, btn);
+        list.appendChild(row);
+      }
+      for (const b of (items.bookmarks || []).slice(0, 50)) {
+        const row = document.createElement('div');
+        row.className = 'vault-item';
+        const a = document.createElement('a');
+        a.href = '#';
+        a.textContent = `★ ${b.title}`;
+        a.onclick = (e) => {
+          e.preventDefault();
+          send({ type: 'open_new_tab', url: b.url });
+        };
+        const folder = document.createElement('span');
+        folder.className = 'desc';
+        folder.textContent = b.folder;
+        row.append(a, folder);
+        list.appendChild(row);
+      }
+    };
+
+    document.getElementById('toggleVaultBtn').onclick = () => {
+      const list = document.getElementById('vaultList');
+      const open = list.style.display === 'block';
+      list.style.display = open ? 'none' : 'block';
+      if (!open) send({ type: 'request_vault_view' });
+    };
+
+    const getPassphrase = () => document.getElementById('vault_passphrase').value;
+
+    document.getElementById('autoImportBtn').onclick = () => {
+      send({ type: 'auto_import_bookmarks', passphrase: getPassphrase() });
+    };
+
+    document.getElementById('importCsvBtn').onclick = () => document.getElementById('csvFile').click();
+    document.getElementById('csvFile').onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => send({ type: 'import_passwords_csv', csv: String(r.result || ''), passphrase: getPassphrase() });
+      r.readAsText(file);
+      e.target.value = '';
+    };
+
+    document.getElementById('importBmBtn').onclick = () => document.getElementById('bmFile').click();
+    document.getElementById('bmFile').onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => send({ type: 'import_bookmarks_file', content: String(r.result || ''), passphrase: getPassphrase() });
+      r.readAsText(file);
+      e.target.value = '';
+    };
+
+    document.getElementById('registerBtn').onclick = () => send({
+      type: 'sync_register',
+      server_url: document.getElementById('sync_server').value.trim(),
+      email: document.getElementById('sync_email').value.trim(),
+      password: document.getElementById('sync_password').value,
+    });
+    document.getElementById('loginBtn').onclick = () => send({
+      type: 'sync_login',
+      server_url: document.getElementById('sync_server').value.trim(),
+      email: document.getElementById('sync_email').value.trim(),
+      password: document.getElementById('sync_password').value,
+    });
+    document.getElementById('profileLogoutBtn').onclick = () => send({ type: 'sync_logout' });
+    document.getElementById('profilePushBtn').onclick = () => send({ type: 'sync_push', passphrase: getPassphrase() });
+    document.getElementById('profilePullBtn').onclick = () => send({ type: 'sync_pull', passphrase: getPassphrase() });
+
+    document.getElementById('exportSyncBtn').onclick = () => send({ type: 'export_sync_file', passphrase: getPassphrase() });
+    document.getElementById('importSyncBtn').onclick = () => document.getElementById('syncFile').click();
+    document.getElementById('syncFile').onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => send({ type: 'import_sync_file', content: String(r.result || ''), passphrase: getPassphrase() });
+      r.readAsText(file);
+      e.target.value = '';
+    };
+
+    const emitSave = () => {
+      const settings = {
+        dark_mode: fields.dark_mode.checked,
+        adblock_enabled: fields.adblock_enabled.checked,
+        auto_sleep_tabs: fields.auto_sleep_tabs.checked,
+        sleep_timeout_secs: Number(fields.sleep_timeout_secs.value) || 300,
+        background_cpu_limit: Number(fields.background_cpu_limit.value) || 0.25,
+        search_engine: fields.search_engine.value,
+        home_url: fields.home_url.value.trim() || 'sen://newtab',
+      };
+      document.documentElement.classList.toggle('light', !settings.dark_mode);
+      send({ type: 'save_settings', settings });
+      showSaved();
+    };
+
+    Object.values(fields).forEach((el) => {
+      el.addEventListener('change', emitSave);
+    });
+
+    send({ type: 'request_settings' });
+  </script>
+</body>
+
+</html>

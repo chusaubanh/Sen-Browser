@@ -1,0 +1,9 @@
+/target/
+/sync-server/target/
+/dist/
+/runtime/
+/sync_data/
+*.db
+*.log
+err.txt
+out.txt

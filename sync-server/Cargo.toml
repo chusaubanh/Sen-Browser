@@ -1,0 +1,21 @@
+[package]
+name = "sen-sync-server"
+version = "0.1.0"
+edition = "2021"
+description = "Production E2EE Sync Server for Sen Browser (axum + SQLite + Argon2id)"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+argon2 = "0.5"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
