@@ -2,7 +2,7 @@
   <img src="assets/sen.svg" alt="Biểu tượng hoa sen" width="80" height="80" />
   <h1>Sen Browser</h1>
   <p>Trình duyệt Windows gọn nhẹ với thanh công cụ gọn và chế độ ngủ tab.</p>
-  <p><a href="https://sen-browser.vercel.app/vi/">Trang chủ</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Tải cho Windows</a></strong> · <a href="README.md">English</a></p>
+  <p><a href="https://sen-browser.vercel.app/vi/">Trang chủ</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Tải cho Windows</a></strong> · <a href="README.md">English</a></p>
 </div>
 
 ## Vì sao có Sen?
@@ -15,6 +15,6 @@ Vài tab để quên cũng có thể giữ trang trong bộ nhớ. Sen là trìn
 
 ## Dùng thử trên Windows
 
-Chạy bộ cài trên Windows 10 hoặc 11 (64-bit), rồi mở **Sen Browser** từ menu Start. Lần đầu cần Internet để tải WebKit. Bản portable và máy chủ đồng bộ tự triển khai có trên trang phát hành. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
+Chạy bộ cài trên Windows 10 hoặc 11 (64-bit), rồi mở **Sen Browser** từ menu Start. Bộ cài cần Internet để tự tải và kiểm tra WebKit. Cài xong, Sen mở trực tiếp. Bản portable và máy chủ đồng bộ tự triển khai có trên trang phát hành. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
 
 Nếu gặp lỗi, hãy ghi lại phiên bản Windows và các bước dẫn đến lỗi. [Gửi góp ý](https://github.com/chusaubanh/Sen-Browser/issues)

@@ -2,7 +2,7 @@
   <img src="assets/sen.svg" alt="Sen Browser lotus" width="80" height="80" />
   <h1>Sen Browser</h1>
   <p>A lean Windows browser with a compact toolbar and sleeping tabs.</p>
-  <p><a href="https://sen-browser.vercel.app">Website</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a></strong> · <a href="README.vi.md">Tiếng Việt</a></p>
+  <p><a href="https://sen-browser.vercel.app">Website</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a></strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 </div>
 
 ## Why Sen?
@@ -15,6 +15,6 @@ Even a handful of forgotten tabs can keep pages loaded in memory. Sen is a WebKi
 
 ## Try the Windows preview
 
-Run the installer on Windows 10 or 11 (64-bit), then open **Sen Browser** from the Start menu. The first launch needs an internet connection to download WebKit. The portable ZIP and self-hosted sync server are also available. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
+Run the installer on Windows 10 or 11 (64-bit), then open **Sen Browser** from the Start menu. Setup needs an internet connection to download and verify WebKit. Once setup finishes, Sen opens directly. The portable ZIP and self-hosted sync server are also available. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
 
 Found a bug? Include your Windows version and the steps to reproduce it. [Report an issue](https://github.com/chusaubanh/Sen-Browser/issues)

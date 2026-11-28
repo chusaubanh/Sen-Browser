@@ -1,5 +1,6 @@
 $SenPlaywrightVersion = '1.65.1'
 $SenWebKitRevision = '2388'
+$SenWebKitArchiveUrl = "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/$SenWebKitRevision/webkit-win64.zip"
 $SenWebKitArchiveHash = '0B390661995316D8F90FE0F7A0498F3A88C451C097FC8E4047342E1FBD36548B'
 $SenWebKitTreeHash = '607239897F9526574ABF5098595D97DBDC668E018F35BD2AF76E86617DD3E1F8'
 

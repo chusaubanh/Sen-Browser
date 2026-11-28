@@ -1,5 +1,10 @@
 #ifndef PreviewNumber
-  #define PreviewNumber "2"
+  #define PreviewNumber "3"
+#endif
+#ifdef SenBundleWebKit
+  #define InstallerName "SenBrowser-Setup-Offline-Windows-x64"
+#else
+  #define InstallerName "SenBrowser-Setup-Windows-x64"
 #endif
 
 [Setup]
@@ -18,19 +23,33 @@ ArchitecturesInstallIn64BitMode=x64compatible
 SetupIconFile=..\assets\sen.ico
 UninstallDisplayIcon={app}\sen-browser.exe
 OutputDir=..\dist\release
-OutputBaseFilename=SenBrowser-Setup-Windows-x64
+OutputBaseFilename={#InstallerName}
 WizardStyle=modern
+#ifndef SenBundleWebKit
+ArchiveExtraction=full
+#endif
+#ifdef SenSigningCache
+SignTool=SenPublisher
+SignedUninstaller=yes
+SignedUninstallerDir=..\dist\release\{#SenSigningCache}
+#endif
 
 [Files]
+#ifdef SenBundleWebKit
+Source: "..\dist\SenBrowser\runtime\webkit\*"; DestDir: "{app}\runtime\webkit"; Excludes: "INSTALLATION_COMPLETE,DEPENDENCIES_VALIDATED"; Flags: ignoreversion recursesubdirs createallsubdirs
+#else
+Source: "{#SenWebKitUrl}"; DestDir: "{app}\runtime\webkit"; DestName: "webkit-win64.zip"; ExternalSize: 183384698; Hash: "{#SenWebKitHash}"; Flags: external download extractarchive ignoreversion recursesubdirs createallsubdirs
+#endif
 Source: "..\dist\release\browser\sen-browser.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\release\browser\Start-Sen.cmd"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\dist\release\browser\scripts\*"; DestDir: "{app}\scripts"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\release\browser\scripts\agent-mcp.mjs"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "..\dist\release\browser\scripts\setup-ubo.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "..\dist\release\browser\scripts\ubo\*"; DestDir: "{app}\scripts\ubo"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{userprograms}\Sen Browser"; Filename: "{app}\Start-Sen.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\sen-browser.exe"
+Name: "{userprograms}\Sen Browser"; Filename: "{app}\sen-browser.exe"; WorkingDir: "{app}"; IconFilename: "{app}\sen-browser.exe"
 
 [Run]
-Filename: "{app}\Start-Sen.cmd"; Description: "Open Sen Browser"; WorkingDir: "{app}"; Flags: postinstall shellexec nowait skipifsilent
+Filename: "{app}\sen-browser.exe"; Description: "Open Sen Browser"; WorkingDir: "{app}"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\runtime\webkit"

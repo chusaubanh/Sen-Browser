@@ -12,8 +12,7 @@ if (-not (Test-Path -LiteralPath $dest -PathType Container)) {
     New-Item -ItemType Directory -Path $stage | Out-Null
     try {
         Write-Host 'Downloading WebKit for the first launch. This only needs to run once.'
-        $download = "https://cdn.playwright.dev/dbazure/download/playwright/builds/webkit/$SenWebKitRevision/webkit-win64.zip"
-        Invoke-WebRequest -UseBasicParsing -Uri $download -OutFile $archive
+        Invoke-WebRequest -UseBasicParsing -Uri $SenWebKitArchiveUrl -OutFile $archive
         if ((Get-SenSHA256 $archive) -ne $SenWebKitArchiveHash) {
             throw 'The WebKit download failed its SHA-256 check.'
         }

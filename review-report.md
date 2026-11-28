@@ -2,6 +2,22 @@
 
 Ngày 28/11/2026
 
+## Preview 3 cài WebKit trong trình cài đặt
+
+Bộ cài công khai tải WebKit revision 2388 qua HTTPS từ CDN của Playwright và kiểm tra SHA-256 trước khi giải nén. Internet cần trong lúc cài. Lối tắt Start mở trực tiếp `sen-browser.exe` với runtime đã đặt cạnh ứng dụng. Gói công khai dùng cơ chế này trong khi gói offline còn chờ rà soát các giấy phép phân phối.
+
+Kiểm thử trên Windows xác nhận SHA-256 của runtime đã cài, đích lối tắt Start, mở Sen từ runtime cục bộ với proxy Internet không truy cập được, khôi phục tab và tải tệp từ máy chủ loopback, rồi gỡ runtime và lối tắt. Preview 3 tiếp tục là bản chưa ký số.
+
+## Bộ cài Windows có sẵn WebKit
+
+Bản thử `SenBrowser-Setup-Offline-Windows-x64.exe` chứa WebKit WinCairo revision 2388. Bộ cài tạo lối tắt menu Start trỏ thẳng đến `sen-browser.exe`. Gói có dung lượng 46.595.621 byte.
+
+Đã cài vào thư mục thử trên Windows, đối chiếu SHA-256 của runtime sau khi giải nén và mở Sen bằng hồ sơ tạm với proxy HTTP/HTTPS trỏ đến cổng loopback đóng. Sen phục hồi phiên rồi tải đúng tệp từ máy chủ loopback. Đã xác nhận gỡ cài đặt xóa runtime, lối tắt và mục gỡ cài đặt Windows. Bộ test trình duyệt đạt 23/23 và máy chủ đồng bộ đạt 3/3. Lần build đầu gặp lỗi kết nối loopback trong test cầu MCP. Lần chạy lại đã qua đầy đủ.
+
+Chạy `scripts/package.ps1 -BundleWebKit -InnoSetupCompiler <đường-dẫn-ISCC.exe>` để tạo gói thử. Quy trình có tùy chọn `-WindowsSignTool` và `-SigningThumbprint` để ký tệp Sen và bộ cài bằng chứng chỉ trong kho CurrentUser, kèm dấu thời gian. Đã kiểm tra cấu hình Inno Setup và trường hợp thiếu chứng chỉ. Máy hiện thiếu chứng chỉ ký mã nên chưa chạy quy trình ký đầu cuối.
+
+Trước khi phát hành gói offline, cần kiểm tra giấy phép và nguồn tương ứng của runtime đi kèm. Các tiến trình WebKit trong bản hiện tại cũng chưa có chữ ký. [Giấy phép WebKit](https://webkit.org/licensing-webkit/) · [Điều khoản phân phối Visual C++](https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files)
+
 ## Đo bộ nhớ khi tab nền ngủ
 
 Đo trên Windows 11 build 26200, Intel Core i5-10400F và RAM 32 GiB, bằng tệp thực thi Sen Browser Preview 2. Mỗi lượt chạy bắt đầu bằng hồ sơ tạm và tải đủ 8 tab từ máy chủ HTTP cục bộ. Mỗi trang giữ một bộ đệm JavaScript 4 MiB và tạo 400 mục HTML.
