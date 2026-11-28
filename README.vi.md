@@ -2,7 +2,7 @@
   <img src="assets/sen.svg" alt="Biểu tượng hoa sen" width="80" height="80" />
   <h1>Sen Browser</h1>
   <p>Một chỗ riêng cho từng việc.</p>
-  <p><a href="https://sen-browser.vercel.app">Trang chủ</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Tải cho Windows</a></strong> · <a href="README.md">English</a></p>
+  <p><a href="https://sen-browser.vercel.app/vi/">Trang chủ</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Tải cho Windows</a></strong> · <a href="README.md">English</a></p>
 </div>
 
 ## Vì sao có Sen?
