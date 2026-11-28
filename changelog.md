@@ -54,7 +54,10 @@
 ## 5. 📜 Lịch sử đã chỉnh sửa (Project History)
 
 - Khởi tạo dự án trình duyệt nhẹ RAM bằng Rust, chọn nhân WebKit WinCairo chạy native trên Windows và đổi tên thành **Sen Browser**.
-- Tải WebKit WinCairo runtime, viết lớp Rust FFI (`WebKit2.dll`) và tối ưu RAM qua `WKContextRef` dùng chung + ngủ đông tab nền.
-- Thiết kế giao diện phong cách Safari (Dark/Light mode, animation mượt, bộ nhận diện & favicon hoa sen).
-- Tổ chức lại repo chuẩn ứng dụng, xây dựng trang `sen://settings`, chặn quảng cáo `Shield`, Import dữ liệu trình duyệt khác, Vault mã hóa E2EE và Rust Sync Server.
-- Tích hợp 5 tính năng từ Zen Browser (`Split View`, `Compact Mode`, `Workspaces`, `Glance`, `Command Palette`), hoàn thiện `README.md`, đóng gói release và đẩy lên GitHub `chusaubanh/Sen-Browser`.
+- Cài đặt bộ runtime WebKit WinCairo vào dự án, viết lớp Rust FFI (`WebKit2.dll`), khắc phục lỗi FFI/khởi động và tối ưu RAM qua `WKContextRef` dùng chung + ngủ đông tab nền.
+- Tổ chức lại thư mục repo chuẩn ứng dụng trình duyệt (`assets/`, `scripts/`, `build.rs`, `engine/`, `features/`, `ui/`, `Launch-SenBrowser.cmd`).
+- Thiết kế giao diện phong cách **Safari** kết hợp tông màu hồng sen, bổ sung animation trình duyệt, đồng bộ 100% logo & favicon bông sen 5 cánh (Start Page, tab, thanh tiêu đề, Taskbar, `.exe`) và gỡ bỏ nhãn dev.
+- Xây dựng `sen://settings` (đồng bộ Dark/Light mode, sửa `<select>` Dark Mode), thêm Import dữ liệu từ trình duyệt khác, Vault mã hóa E2EE, Đăng ký/Đăng nhập (Profile Card + Vault Viewer) và **Sen Sync Server** bằng Rust (`axum` + `SQLite` + `Argon2id`).
+- Sửa lỗi tắt tab làm tắt cả trình duyệt và loại bỏ chớp đen-trắng khi mở tab mới.
+- Tích hợp 5 tính năng từ **Zen Browser** (`Split View`, `Compact Mode`, `Workspaces + Auto-Hibernate`, `Glance`, `Command Palette`).
+- Viết lại `README.md` chuẩn repo chuyên nghiệp, lập `changelog.md`, đổi tên thư mục dự án thành `Sen-Browser`, đóng gói release (`dist/SenBrowser/` & `dist/SenSyncServer/`) và đẩy lên GitHub `chusaubanh/Sen-Browser`.
