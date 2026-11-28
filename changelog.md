@@ -13,12 +13,12 @@
 - **[DEC-02] Ngôn ngữ & Nhân trình duyệt:** **Rust** (`tao 0.38`, `libloading 0.8`, `windows-sys 0.59`, `serde`, `serde_json`, `url`, `winresource`) + **WebKit WinCairo 27.2** (`WebKit2.dll` chạy native trên Windows qua Rust FFI tại `runtime/webkit/`).
 - **[DEC-03] Cấu trúc Modular:** Tách biệt rõ `src/main.rs` (event loop & điều phối), `src/engine/` (`webkit_ffi.rs`), `src/features/` (`adblock.rs`, `ram_manager.rs`, `settings.rs`), `src/ui/` (`chrome.html`, `newtab.html`, `settings.html`), `assets/`, và `scripts/`.
 - **[DEC-04] Kênh IPC & Tối ưu RAM:**
-  - Kênh IPC JS → Rust dùng `WKPageNavigationClient::decidePolicyForNavigationAction` chặn điều hướng `https://sen-ipc.local/?msg=...` (thay thế `WKUserContentControllerAddScriptMessageHandler` do gây lỗi `0xc0000005` trên WinCairo).
+  - Kênh IPC JS → Rust dùng `WKPageNavigationClient::decidePolicyForNavigationAction` để chặn điều hướng IPC. WebView nội bộ dùng token riêng và danh sách lệnh theo vai trò. WebView nội dung chỉ gửi tín hiệu trang và thao tác duyệt web có cử chỉ người dùng.
   - Toàn bộ tab dùng chung 1 `WKContextRef`, giới hạn CPU nền (`background_cpu_limit`, mặc định `0.25`), và tự động **ngủ đông tab nền (Tab Hibernation)** để giải phóng `WKViewRef`.
 - **[DEC-05] Cấu hình, Vault & Đồng bộ (E2EE):**
   - Lưu cài đặt tại `%APPDATA%\SenBrowser\settings.json` (đồng bộ hai chiều với thanh công cụ).
   - Lưu mật khẩu & bookmark tại `%APPDATA%\SenBrowser\vault.sen` mã hóa **AES-256-GCM + PBKDF2-HMAC-SHA256 (100,000 rounds)**.
-  - Hỗ trợ Import trực tiếp Bookmarks từ Chrome/Edge/Brave (JSON/HTML), Import mật khẩu từ CSV chuẩn, đăng ký/đăng nhập **Sen Account** đồng bộ đa máy qua Sync Server (`scripts/sen-sync-server.py`) hoặc xuất/nhập file `.sen-sync` mã hóa đầu-cuối.
+  - Hỗ trợ nhập bookmark Chrome/Edge/Brave (JSON/HTML), nhập mật khẩu CSV, đồng bộ qua Sen Sync Server (Rust hoặc Python) và xuất/nhập `.sen-sync`. Thao tác xem, nhập và đồng bộ mở vault bằng passphrase trước khi truy cập dữ liệu đã lưu. Đồng bộ từ xa yêu cầu HTTPS, và server kiểm tra phiên bản trước khi nhận bản ghi mới.
   - Chặn quảng cáo/tracker 2 tầng bằng `adblock.rs`.
 
 ---
@@ -30,13 +30,13 @@
 - **[Gắn với DEC-01, DEC-03]** Tổ chức lại toàn bộ repo chuẩn ứng dụng trình duyệt (`README.md`, `.gitignore`, `assets/sen.svg`, `assets/sen.ico`, `build.rs`, `Launch-SenBrowser.cmd`, `scripts/package.ps1`).
 - **[Gắn với DEC-04, DEC-05]** Triển khai `src/features/ram_manager.rs` (ngủ đông tab nền), `src/features/adblock.rs` (chặn ads/tracker + lấy title/favicon/shortcut), và `src/features/settings.rs` (lưu/tải `settings.json`, chọn Search Engine).
 - **[Gắn với DEC-01]** Thiết kế hoàn chỉnh 3 màn hình giao diện phong cách Safari: `src/ui/chrome.html`, `src/ui/newtab.html`, `src/ui/settings.html` (kèm favicon tab, Dark/Light mode).
-- **[Kiểm thử]** `cargo test` đạt **4/4 passed**, `cargo build` (dev) biên dịch thành công với 0 warning.
 
 ---
 
 ## 3. 🔄 Lịch sử chỉnh sửa gần nhất (Recent Edits)
 
 - **2026-11-28 (Phiên hiện tại):**
+  - Giới hạn lệnh IPC theo WebView, mở và ghi vault an toàn, render dữ liệu nhập dưới dạng văn bản, kiểm tra phiên bản khi đồng bộ và giữ các tab của Split View trong workspace hiện hành.
   - Tích hợp 5 tính năng lấy cảm hứng từ Zen Browser: **Split View** (`Ctrl+Shift+V`), **Compact Mode** (`Ctrl+Shift+C`), **Workspaces** (`Main` / `Work` / `Dev` kèm Auto-Hibernate khi chuyển), **Glance** (`Alt+Click` xem trước link, `Esc` đóng trả RAM), và **Command Palette** (`Ctrl+K` tìm Tab/Bookmark/Command).
   - Viết lại `README.md` chuẩn repository mã nguồn mở chuyên nghiệp (Hero header, badges, Mermaid architecture, Quick Start, Sync Server API table, Keyboard Shortcuts).
   - Nâng cấp UX sau đăng nhập trong `src/ui/settings.html` & `src/main.rs` (Profile Card + Vault Viewer).
@@ -48,3 +48,13 @@
 
 - [ ] Người dùng test giao diện **Safari** mới qua `Launch-SenBrowser.cmd` (chuyển Dark/Light mode, Settings, mở nhiều tab, ngủ đông tab).
 - [ ] Chạy `.\scripts\package.ps1` để chạy test, build `--release` (LTO + `opt-level = "z"` + `strip = true`) và đóng gói hoàn chỉnh vào `dist/SenBrowser/`.
+
+---
+
+## 5. 📜 Lịch sử đã chỉnh sửa (Project History)
+
+- Khởi tạo dự án trình duyệt nhẹ RAM bằng Rust, chọn nhân WebKit WinCairo chạy native trên Windows và đổi tên thành **Sen Browser**.
+- Tải WebKit WinCairo runtime, viết lớp Rust FFI (`WebKit2.dll`) và tối ưu RAM qua `WKContextRef` dùng chung + ngủ đông tab nền.
+- Thiết kế giao diện phong cách Safari (Dark/Light mode, animation mượt, bộ nhận diện & favicon hoa sen).
+- Tổ chức lại repo chuẩn ứng dụng, xây dựng trang `sen://settings`, chặn quảng cáo `Shield`, Import dữ liệu trình duyệt khác, Vault mã hóa E2EE và Rust Sync Server.
+- Tích hợp 5 tính năng từ Zen Browser (`Split View`, `Compact Mode`, `Workspaces`, `Glance`, `Command Palette`), hoàn thiện `README.md`, đóng gói release và đẩy lên GitHub `chusaubanh/Sen-Browser`.
