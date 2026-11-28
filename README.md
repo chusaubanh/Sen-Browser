@@ -1,53 +1,163 @@
-# Sen Browser
+<div align="center">
+  <img src="assets/sen.svg" alt="Sen Browser Logo" width="84" height="84" />
+  <h1>Sen Browser</h1>
+  <p>
+    <strong>A minimal, low-memory native Windows web browser powered by WebKit (WinCairo) and Rust.</strong>
+  </p>
+  <p>
+    <img src="https://img.shields.io/badge/Engine-WebKit%2027.2%20(WinCairo)-E879A0?style=flat-square&logo=safari&logoColor=white" alt="WebKit" />
+    <img src="https://img.shields.io/badge/Written%20in-Rust-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust" />
+    <img src="https://img.shields.io/badge/Sync-E2EE%20AES--256--GCM-30D158?style=flat-square" alt="E2EE Sync" />
+    <img src="https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  </p>
+  <p>
+    <a href="#-features">Features</a> •
+    <a href="#-architecture">Architecture</a> •
+    <a href="#-quick-start">Quick Start</a> •
+    <a href="#-e2ee-sync-server">Sync Server</a> •
+    <a href="#-keyboard-shortcuts">Shortcuts</a>
+  </p>
+</div>
 
-A minimal, low-memory native Windows web browser powered by **WebKit (WinCairo)** and packaged with **Rust**.
+---
 
-## Features
+## ✨ Why Sen Browser?
 
-- **True WebKit Engine (`WebKit2.dll`):** Native Windows rendering without Chromium/Electron bloat.
-- **Low-RAM Architecture:**
-  - Single shared `WKContextRef` across all tabs.
-  - Background CPU throttling (`0.25`) + automatic **Tab Hibernation** (`RAM Lite`) that releases inactive `WKViewRef` instances after 5 minutes (or via `Ctrl+Shift+S`).
-- **Built-in Ad & Tracker Blocker (`Shield`):** Zero-regex binary-search domain blocking at WebKit's navigation policy layer plus cosmetic/fetch/XHR filtering.
-- **Minimalist Lotus UI:** Compact 82px top chrome, website favicons on tabs, Dark/Light mode, and New Tab start page.
+Most modern desktop browsers bundle a full Chromium runtime per process, consuming hundreds of megabytes of RAM even when idle. **Sen Browser** takes a different approach:
 
-## Repository Structure
+- **True WebKit on Windows:** Binds directly to `WebKit2.dll` (WinCairo) via a thin, zero-overhead Rust FFI layer—no Electron, no Edge WebView2.
+- **Built for Low Memory:** Shares a single `WKContextRef` across tabs, throttles background CPU (`0.25` default), and automatically hibernates inactive tabs (`RAM Lite`) to release `WKViewRef` memory back to Windows.
+- **Safari-Inspired, Lotus-Accented UI:** Unified 48px toolbar, full-width 34px tab strip, GPU-composited micro-animations, favicons, Dark/Light themes, and a clean Start Page.
+- **Zero-Knowledge Sync & Migration:** Import bookmarks & passwords from Chrome, Edge, Brave, or Firefox, encrypt them locally with **AES-256-GCM + PBKDF2**, and sync across devices via your own Rust sync server or `.sen-sync` files.
 
-```text
-├── assets/          # Brand SVG & Windows ICO icon
-├── scripts/         # Setup & release packaging PowerShell scripts
-├── src/
-│   ├── main.rs      # Entry point & tao event loop
-│   ├── app.rs       # BrowserState, tab orchestration, IPC & shortcuts
-│   ├── engine/      # WebKit2.dll WinCairo FFI & view wrappers
-│   ├── features/    # AdBlocker & Tab Hibernation RAM Manager
-│   └── ui/          # Browser chrome & New Tab HTML/CSS/JS
-├── build.rs         # Embeds Windows application icon
-└── Cargo.toml
+---
+
+## 🚀 Features
+
+| Category | Capabilities |
+|---|---|
+| **Rendering Engine** | Native `WebKit2.dll` (WinCairo 27.2) with `WKPageClose` + clean child `HWND` lifecycle |
+| **Memory Optimization** | Shared `WKContextRef`, configurable `background_cpu_limit`, auto & manual **Tab Hibernation** (`Ctrl+Shift+S`) |
+| **Privacy (`Sen Shield`)** | Two-layer ad & tracker blocking: O(log N) binary-search navigation policy + `fetch`/`XHR`/CSS script filter |
+| **Browser Migration** | 1-click Chromium bookmark auto-detection (Chrome / Edge / Brave) + standard HTML/JSON bookmarks & CSV password import |
+| **Account & Sync (E2EE)** | Local Sen Account or self-hosted **Sen Sync Server** (`axum` + `SQLite` + `Argon2id`) + offline `.sen-sync` export/import |
+| **Settings & Persistence** | Dedicated `sen://settings` page with Profile Card, Vault Viewer, Search Engine selector, persisted in `%APPDATA%\SenBrowser\` |
+
+---
+
+## 🏗 Architecture
+
+```mermaid
+flowchart LR
+    Win["tao::Window (Win32 HWND)"] --> Chrome["Top Chrome (82px Safari-style UI)"]
+    Win --> Tabs["Active WKView (WebKit2.dll)"]
+    Chrome <-->|"sen-ipc.local Policy Bridge"| Core["Rust Core (main.rs)"]
+    Tabs <-->|"sen-ipc.local Policy Bridge"| Core
+    Core --> FFI["engine/webkit_ffi.rs"]
+    Core --> Ram["features/ram_manager.rs (Tab Sleep)"]
+    Core --> Shield["features/adblock.rs (Policy + JS)"]
+    Core --> Vault["features/vault.rs (AES-256-GCM)"]
+    Vault <-->|"HTTPS / Bearer Token"| Server["sync-server (axum + SQLite + Argon2id)"]
 ```
 
-## Keyboard Shortcuts
+### Repository Layout
+
+```text
+Sen-Browser/
+├── assets/                   # Vector logo (sen.svg), Windows icon (sen.ico), 64x64 RGBA
+├── scripts/
+│   ├── setup-webkit.ps1      # Fetches & syncs WebKit WinCairo runtime to runtime/webkit/
+│   ├── package.ps1           # Runs tests, builds release binaries & packages dist/
+│   └── sen-sync-server.py    # Optional Python dev sync server
+├── src/
+│   ├── main.rs               # Window lifecycle, tao event loop, IPC & tab orchestration
+│   ├── engine/
+│   │   └── webkit_ffi.rs     # Dynamic WebKit2.dll C-API bindings & Win32 HWND helpers
+│   ├── features/
+│   │   ├── adblock.rs        # Binary-search domain blocker & cosmetic/fetch filter
+│   │   ├── importer.rs       # Chrome/Edge/Brave JSON, Netscape HTML & CSV importers
+│   │   ├── ram_manager.rs    # Background tab hibernation rules & idle timer
+│   │   ├── settings.rs       # Persistent browser settings (%APPDATA%\SenBrowser\settings.json)
+│   │   ├── sync.rs           # Local account & remote E2EE sync client
+│   │   └── vault.rs          # AES-256-GCM + PBKDF2-HMAC-SHA256 encrypted vault
+│   └── ui/
+│       ├── chrome.html       # Unified toolbar, centered omnibox & full-width tab strip
+│       ├── newtab.html       # Start Page (Search, 6-column Favorites, Privacy Report)
+│       └── settings.html     # Settings, Profile Card, Vault Viewer & Sync controls
+├── sync-server/              # Standalone Rust E2EE Sync Server (axum + rusqlite + argon2)
+├── build.rs                  # Embeds assets/sen.ico into Windows .exe resource
+├── Launch-SenBrowser.cmd     # One-click dev launcher
+├── Cargo.toml
+└── changelog.md              # Project context memory & changelog
+```
+
+---
+
+## ⚡ Quick Start
+
+### Prerequisites
+- **Windows 10 / 11 (x64)**
+- **Rust toolchain** (`1.80+` / `cargo`)
+- **Node.js / `npx`** (one-time only, to fetch the prebuilt WebKit WinCairo runtime)
+
+### 1. Fetch WebKit Runtime
+```powershell
+.\scripts\setup-webkit.ps1
+```
+
+### 2. Run Tests & Launch Dev Build
+```powershell
+cargo test
+cargo run
+# Or double-click Launch-SenBrowser.cmd
+```
+
+### 3. Build & Package Production Release
+```powershell
+.\scripts\package.ps1
+```
+This runs all unit tests for both `sen-browser` and `sync-server`, compiles optimized release binaries (`opt-level = "z"`, LTO, stripped), and outputs self-contained distributions:
+- `dist\SenBrowser\sen-browser.exe` (with `runtime\webkit\`)
+- `dist\SenSyncServer\sen-sync-server.exe`
+
+---
+
+## 🔐 E2EE Sync Server
+
+The `sync-server/` crate provides a lightweight, zero-knowledge sync backend powered by **Axum**, **SQLite** (bundled), and **Argon2id**. Encrypted blobs are derived client-side from your Vault Passphrase—the server never sees plaintext credentials or bookmarks.
+
+```powershell
+cd sync-server
+cargo run --release
+# Listening on http://127.0.0.1:8787 (override with SEN_SYNC_ADDR / SEN_SYNC_DB)
+```
+
+| Method | Endpoint | Description |
+|---|---|---|
+| `POST` | `/api/auth/register` | Register account & issue device bearer token |
+| `POST` | `/api/auth/login` | Authenticate via Argon2id & register device |
+| `GET` | `/api/account/me` | Fetch email, sync version & active devices |
+| `DELETE` | `/api/account/devices/{id}` | Revoke a device session |
+| `POST` | `/api/sync/push` | Upload encrypted `EncryptedBlob` & increment version |
+| `GET` | `/api/sync/pull` | Download latest encrypted `EncryptedBlob` |
+
+---
+
+## ⌨️ Keyboard Shortcuts
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+T` | New tab |
+| `Ctrl+T` | Open new tab |
 | `Ctrl+W` | Close active tab |
-| `Ctrl+L` | Focus address bar |
+| `Ctrl+L` | Focus & select address bar |
 | `Ctrl+R` / `F5` | Reload active tab |
 | `Ctrl+Tab` | Switch to next tab |
-| `Ctrl+Shift+S` | Hibernate inactive background tabs |
-| `Alt+Left` / `Alt+Right` | Back / Forward |
+| `Ctrl+Shift+S` | Hibernate inactive background tabs (`RAM Lite`) |
+| `Ctrl+,` | Open `sen://settings` |
+| `Alt+Left` / `Alt+Right` | Navigate Back / Forward |
 
-## Development & Packaging
+---
 
-```powershell
-# 1. Fetch WebKit WinCairo runtime (one-time)
-.\scripts\setup-webkit.ps1
+## 📄 Context & Changelog
 
-# 2. Run unit tests & launch dev build
-cargo test
-cargo run
-
-# 3. Build optimized release & package into dist/SenBrowser/
-.\scripts\package.ps1
-```
+See [changelog.md](changelog.md) for the full architectural decision log and recent changes.
