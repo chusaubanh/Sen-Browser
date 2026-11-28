@@ -1,15 +1,15 @@
 <div align="center">
   <img src="assets/sen.svg" alt="Sen Browser lotus" width="80" height="80" />
   <h1>Sen Browser</h1>
-  <p>A Windows browser with room for work and everything else.</p>
+  <p>A lean Windows browser with a compact toolbar and sleeping tabs.</p>
   <p><a href="https://sen-browser.vercel.app">Website</a> · <strong><a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a></strong> · <a href="README.vi.md">Tiếng Việt</a></p>
 </div>
 
 ## Why Sen?
 
-Work tabs, personal accounts, and pages bookmarked for later tend to pile up in the same window. Sen gives each part of your day its own workspace. It remembers where you left off, so you can pick up those tabs the next time you open the browser.
+Even a handful of forgotten tabs can keep pages loaded in memory. Sen is a WebKit browser for Windows that puts idle tabs to sleep and brings them back when you need them. It restores your tabs when you reopen the browser.
 
-- Sign in to the same site with separate accounts in your work and personal workspaces.
+- Use Compact Mode to give the page more room.
 - Put two pages side by side when you need to read from one and work in the other.
 - Bring bookmarks and passwords from a browser export into an encrypted vault on your PC.
 

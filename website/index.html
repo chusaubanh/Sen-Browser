@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="description" content="Keep your work and personal tabs and accounts in separate workspaces. Download Sen Browser for Windows.">
+  <meta name="description" content="A lightweight Windows browser with a compact toolbar and sleeping tabs. Download Sen Browser.">
   <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
-  <meta property="og:title" content="Sen Browser | A space for each part of your day">
-  <meta property="og:description" content="A Windows browser with separate workspaces for work and personal browsing.">
+  <meta property="og:title" content="Sen Browser | A lean browser for Windows">
+  <meta property="og:description" content="A lean Windows browser with sleeping tabs and a compact toolbar.">
   <meta property="og:image" content="https://sen-browser.vercel.app/sen-light.webp">
   <link rel="canonical" href="https://sen-browser.vercel.app/">
   <link rel="alternate" hreflang="en" href="https://sen-browser.vercel.app/">
@@ -18,7 +18,7 @@
   <link rel="icon" href="/sen.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/preview.js" defer></script>
-  <title>Sen Browser | A space for each part of your day</title>
+  <title>Sen Browser | A lean browser for Windows</title>
 </head>
 <body>
   <header class="masthead">
@@ -26,7 +26,8 @@
       <a class="brand" href="/" aria-label="Sen Browser home"><img src="/sen.svg" width="27" height="27" alt="">Sen Browser</a>
       <nav aria-label="Navigation">
         <a href="#features">Features</a>
-        <a href="#workspaces">Workspaces</a>
+        <a href="#memory">Memory</a>
+        <a href="#compare">Compare</a>
         <a href="https://github.com/chusaubanh/Sen-Browser">GitHub</a>
       </nav>
       <div class="nav-actions">
@@ -37,31 +38,33 @@
   </header>
 
   <main>
-    <section class="shell hero" aria-labelledby="headline" data-enter>
-      <h1 id="headline">A space for each part of your day.</h1>
-      <p class="intro">A Windows browser that keeps work and personal tabs apart and picks up where you left off.</p>
-      <div class="download-links">
-        <a class="button download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a>
-        <a class="button secondary" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Portable ZIP</a>
-      </div>
-      <p class="meta">Windows 10 and 11 · 64-bit · Preview</p>
-    </section>
-
-    <figure class="product">
-      <div class="product-stage">
-        <img class="product-shot" id="product-shot" src="/sen-light.webp" width="1100" height="682" fetchpriority="high" alt="Sen Browser’s new tab page on Windows, with search, favorites, and Sen Shield status.">
-        <div class="theme-switch" role="group" aria-label="Sen Browser appearance" hidden>
-          <button type="button" data-image="/sen-light.webp" aria-pressed="true">Light</button>
-          <button type="button" data-image="/sen-dark.webp" aria-pressed="false">Dark</button>
+    <section aria-labelledby="headline">
+      <div class="shell hero" data-enter>
+        <h1 id="headline">A lean browser for Windows.</h1>
+        <p class="intro">Sen keeps its toolbar compact and puts idle tabs to sleep, so they can give memory back while you browse.</p>
+        <div class="download-links">
+          <a class="button download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a>
+          <a class="button secondary" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Portable ZIP</a>
         </div>
+        <p class="meta">Preview 2 · 3.1 MB installer · Windows 10 and 11, 64-bit</p>
       </div>
-    </figure>
+
+      <figure class="product">
+        <div class="product-stage">
+          <img class="product-shot" id="product-shot" src="/sen-light.webp" width="1100" height="682" fetchpriority="high" alt="Sen Browser’s new tab page on Windows, with search, favorites, and Sen Shield status.">
+          <div class="theme-switch" role="group" aria-label="Sen Browser appearance" hidden>
+            <button type="button" data-image="/sen-light.webp" aria-pressed="true">Light</button>
+            <button type="button" data-image="/sen-dark.webp" aria-pressed="false">Dark</button>
+          </div>
+        </div>
+      </figure>
+    </section>
 
     <section class="shell feature-section" id="features" aria-labelledby="features-title">
       <div class="section-head">
         <div>
-          <h2 id="features-title">Make room for the tabs you need.</h2>
-          <p>See how Sen handles the pages you use every day.</p>
+          <h2 id="features-title">Less running in the background.</h2>
+          <p>See what Sen does with tabs you’re done using for now.</p>
         </div>
         <div class="rail-controls" hidden>
           <button type="button" aria-controls="feature-rail" data-step="-1" disabled>Previous</button>
@@ -72,19 +75,14 @@
       <ul class="feature-rail" id="feature-rail" tabindex="0" aria-label="Sen Browser features">
         <li>
           <article class="feature">
-            <div class="feature-art work-art" aria-hidden="true">
-              <div class="mini-sheet work-sheet">
-                <span class="mini-pill">Work</span>
-                <strong>Project brief</strong>
-                <span class="mini-line"></span><span class="mini-line short"></span>
-              </div>
-              <div class="mini-sheet personal-sheet">
-                <span class="mini-pill">Personal</span>
-                <strong>Reading list</strong>
-                <span class="mini-line"></span><span class="mini-line short"></span>
+            <div class="feature-art sleep-art" aria-hidden="true">
+              <div class="mini-sheet sleep-sheet">
+                <span><strong>Open document</strong><small>Active</small></span>
+                <span><strong>Reading list</strong><small>Asleep</small></span>
+                <span><strong>Reference page</strong><small>Asleep</small></span>
               </div>
             </div>
-            <div class="feature-copy"><h3>Workspaces</h3><p>Keep separate sets of tabs and accounts for work and personal browsing.</p></div>
+            <div class="feature-copy"><h3>Sleeping tabs</h3><p>Background tabs can give back memory and reload when you return to them.</p></div>
           </article>
         </li>
         <li>
@@ -100,18 +98,6 @@
         </li>
         <li>
           <article class="feature">
-            <div class="feature-art sleep-art" aria-hidden="true">
-              <div class="mini-sheet sleep-sheet">
-                <span><strong>Open document</strong><small>Active</small></span>
-                <span><strong>Reading list</strong><small>Asleep</small></span>
-                <span><strong>Reference page</strong><small>Asleep</small></span>
-              </div>
-            </div>
-            <div class="feature-copy"><h3>Sleeping tabs</h3><p>Background tabs can give back memory and reload when you return to them.</p></div>
-          </article>
-        </li>
-        <li>
-          <article class="feature">
             <div class="feature-art shield-art" aria-hidden="true">
               <div class="mini-sheet shield-sheet">
                 <span class="mini-pill">Sen Shield</span>
@@ -122,29 +108,91 @@
             <div class="feature-copy"><h3>Sen Shield</h3><p>Filters ads and trackers as you browse.</p></div>
           </article>
         </li>
+        <li>
+          <article class="feature" id="workspaces">
+            <div class="feature-art work-art" aria-hidden="true">
+              <div class="mini-sheet work-sheet">
+                <span class="mini-pill">Work</span>
+                <strong>Project brief</strong>
+                <span class="mini-line"></span><span class="mini-line short"></span>
+              </div>
+              <div class="mini-sheet personal-sheet">
+                <span class="mini-pill">Personal</span>
+                <strong>Reading list</strong>
+                <span class="mini-line"></span><span class="mini-line short"></span>
+              </div>
+            </div>
+            <div class="feature-copy"><h3>Workspaces</h3><p>Keep separate sets of tabs and accounts for work and personal browsing.</p></div>
+          </article>
+        </li>
       </ul>
     </section>
 
-    <section class="workspace-band" id="workspaces" aria-labelledby="workspace-title">
-      <div class="shell workspace-layout">
+    <section class="memory-band" id="memory" aria-labelledby="memory-title">
+      <div class="shell memory-layout">
         <div>
-          <h2 id="workspace-title">One window, two accounts.</h2>
-          <p>Your work and personal workspaces keep their own sign-ins. Open the same site in both and switch to the account you want to use.</p>
+          <h2 id="memory-title">How sleeping tabs work.</h2>
+          <p>The current tab stays available. After the idle timeout, Sen can unload background pages and reload one when you select its tab.</p>
         </div>
-        <div class="workspace-demo">
-          <div class="demo-controls" role="group" aria-label="Try switching workspaces" hidden>
-            <button type="button" aria-pressed="true" data-workspace="work">Work</button>
-            <button type="button" aria-pressed="false" data-workspace="personal">Personal</button>
+        <div class="memory-demo">
+          <div class="demo-controls" role="group" aria-label="Try sleeping tabs" hidden>
+            <button type="button" aria-pressed="true" data-memory="before">Before sleep</button>
+            <button type="button" aria-pressed="false" data-memory="after">After sleep</button>
           </div>
           <div class="demo-content" aria-live="polite">
-            <span id="demo-account">Work account</span>
+            <span id="demo-status">Three pages loaded</span>
             <ul>
-              <li id="demo-first">Project brief</li>
-              <li id="demo-second">Team calendar</li>
+              <li id="demo-first">Current page · Active</li>
+              <li id="demo-second">Reading list · Loaded</li>
+              <li id="demo-third">Reference page · Loaded</li>
             </ul>
           </div>
-          <p class="demo-caption">Workspace demo</p>
+          <p class="demo-caption">Memory behavior demo</p>
         </div>
+      </div>
+    </section>
+
+    <section class="shell getting-started" id="switch" aria-labelledby="switch-title">
+      <div>
+        <h2 id="switch-title">Bring your bookmarks.</h2>
+        <p>Open <strong>Settings → Import from Other Browsers</strong>. Sen can find local bookmarks from Chrome, Edge, and Brave.</p>
+        <p>You can also import a bookmarks file, a password CSV, or a Safari ZIP export. Imported bookmarks and passwords go into an encrypted vault on your PC.</p>
+      </div>
+      <div class="shortcut-list">
+        <h3>Useful shortcuts</h3>
+        <dl>
+          <div><dt>Find a tab or command</dt><dd><kbd>Ctrl</kbd><kbd>K</kbd></dd></div>
+          <div><dt>Open Split View</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd></dd></div>
+          <div><dt>Toggle Compact Mode</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd></dd></div>
+          <div><dt>Put inactive tabs to sleep</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="comparison-band" id="compare" aria-labelledby="compare-title">
+      <div class="shell comparison">
+        <h2 id="compare-title">How Sen differs.</h2>
+        <p>Compare how three Windows browsers render pages, separate sign-ins, and move data between devices.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Browser comparison">
+          <table>
+            <thead><tr><th scope="col">Feature</th><th scope="col">Sen Preview</th><th scope="col">Chrome</th><th scope="col">Edge</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Browser engine</th><td>WebKit for Windows</td><td>Chromium</td><td>Chromium</td></tr>
+              <tr><th scope="row">Separate site sign-ins</th><td>Workspaces</td><td>Chrome profiles</td><td>Edge profiles</td></tr>
+              <tr><th scope="row">Sync between devices</th><td>Manual sync with your own Sen Sync Server</td><td>Google Account</td><td>Microsoft account</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="sources">References: <a href="https://www.chromium.org/">Chromium</a>, <a href="https://support.google.com/chrome/answer/2364824?hl=en">Chrome profiles</a>, <a href="https://support.google.com/chrome/answer/165139?hl=en">Chrome sync</a>, <a href="https://support.microsoft.com/en-us/edge/sign-in-and-create-multiple-profiles-in-microsoft-edge">Edge profiles</a>, and <a href="https://support.microsoft.com/en-us/edge/change-and-customize-sync-settings-in-microsoft-edge">Edge sync</a>.</p>
+      </div>
+    </section>
+
+    <section class="shell faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Before you switch.</h2>
+      <div>
+        <details><summary>When does a tab go to sleep?</summary><p>Sen can unload inactive background tabs. Set the delay or turn the feature off in Settings. When you return to a sleeping tab, Sen loads the page again.</p></details>
+        <details><summary>How big is the Windows download?</summary><p>The Preview 2 installer is about 3.1 MB. Sen downloads about 65 MB of WebKit on first launch. The installation takes more disk space after extraction.</p></details>
+        <details><summary>Can I move tabs to another PC?</summary><p>Yes, with a Sen Sync Server you set up yourself. Push a tab snapshot from one PC, pull it on the other, then open the saved workspace from the device list.</p></details>
       </div>
     </section>
 

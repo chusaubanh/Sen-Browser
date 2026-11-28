@@ -101,6 +101,7 @@ h1 { max-width: 17ch; margin-inline: auto; font-size: clamp(2.6rem, 5.6vw, 5.2re
   position: relative;
   border-radius: clamp(.8rem, 2vw, 1.65rem);
   padding: clamp(1.15rem, 5vw, 4.5rem) clamp(.9rem, 7vw, 6.5rem);
+  padding-bottom: max(4.25rem, 5vw);
   background-color: #234740;
   background-image: url("lotus-pond.webp");
   background-position: center;
@@ -115,7 +116,7 @@ h1 { max-width: 17ch; margin-inline: auto; font-size: clamp(2.6rem, 5.6vw, 5.2re
 .feature-section { padding-block: clamp(3rem, 7vw, 6rem); }
 .section-head { display: flex; justify-content: space-between; align-items: end; gap: .75rem; margin-bottom: 1.55rem; }
 h2 { font-size: clamp(2rem, 4.2vw, 3.65rem); font-weight: 615; line-height: 1.05; letter-spacing: -.05em; text-wrap: balance; }
-.section-head p, .workspace-layout p, .install p { margin-top: .7rem; color: var(--muted); line-height: 1.6; max-width: 43ch; }
+.section-head p, .memory-layout p, .install p, .getting-started p, .comparison p, .faq p { margin-top: .7rem; color: var(--muted); line-height: 1.6; max-width: 55ch; }
 .rail-controls { display: flex; align-items: center; gap: .45rem; }
 .rail-controls button { background: var(--surface); }
 .rail-controls button:hover:not(:disabled) { color: var(--accent); }
@@ -165,14 +166,36 @@ h2 { font-size: clamp(2rem, 4.2vw, 3.65rem); font-weight: 615; line-height: 1.05
 .feature-copy h3 { font-size: 1.32rem; font-weight: 645; letter-spacing: -.025em; }
 .feature-copy p { margin-top: .35rem; color: var(--muted); line-height: 1.5; }
 
-.workspace-band { background: var(--surface); }
-.workspace-layout, .install { display: grid; grid-template-columns: 1.1fr .9fr; gap: clamp(1.5rem, 7vw, 6rem); align-items: center; padding-block: clamp(3rem, 7vw, 6rem); }
-.workspace-demo { display: grid; gap: .75rem; padding: 1.15rem; background: var(--page); border: 1px solid var(--line); border-radius: 1rem; }
+.memory-band, .comparison-band { background: var(--surface); }
+.memory-layout, .getting-started, .faq, .install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(1.5rem, 7vw, 6rem); padding-block: clamp(3rem, 7vw, 6rem); }
+.memory-layout, .install { align-items: center; }
+.memory-demo { display: grid; gap: .75rem; padding: 1.15rem; background: var(--page); border: 1px solid var(--line); border-radius: 1rem; }
 .demo-controls { justify-self: start; }
 .demo-content { border-top: 1px solid var(--line); padding-top: .7rem; }
 .demo-content span { font-size: .85rem; color: var(--muted); }
 .demo-content ul { margin-top: .45rem; padding-left: 1.3rem; line-height: 1.7; font-weight: 620; }
-.workspace-layout .demo-caption { margin: 0; font-size: .85rem; }
+.demo-content[data-mode="after"] li:not(:first-child) { color: var(--muted); font-weight: 400; }
+.memory-layout .demo-caption { margin: 0; font-size: .85rem; }
+
+.shortcut-list h3 { font-size: 1.25rem; font-weight: 640; }
+.shortcut-list dl { margin-bottom: 0; }
+.shortcut-list dl > div { display: flex; align-items: center; justify-content: space-between; gap: .6rem; padding-block: .65rem; border-bottom: 1px solid var(--line); }
+.shortcut-list dd { display: flex; gap: .18rem; margin: 0; }
+kbd { padding: .2rem .32rem; font-size: .75rem; font-weight: 650; border-radius: .3rem; border: 1px solid var(--line); background: var(--surface); }
+.comparison { padding-block: clamp(3rem, 7vw, 6rem); }
+.table-scroll { border: 1px solid var(--line); border-radius: .75rem; margin-top: 1.7rem; overflow-x: auto; background: var(--page); }
+table { width: 100%; min-width: 620px; border-collapse: collapse; text-align: left; }
+th, td { padding: 1rem; vertical-align: top; border-bottom: 1px solid var(--line); }
+thead th, tbody th { font-weight: 650; }
+tbody td { color: var(--muted); }
+tbody tr:last-child > * { border-bottom: 0; }
+.comparison .sources { max-width: none; font-size: .875rem; margin-top: .9rem; }
+.sources a { color: var(--accent); }
+.faq details { border-bottom: 1px solid var(--line); padding-block: .95rem; }
+.faq details:first-child { padding-top: .3rem; }
+.faq summary { cursor: pointer; font-weight: 620; }
+.faq p { margin-bottom: .15rem; }
+.install { border-top: 1px solid var(--line); }
 .install-links { display: flex; align-items: center; flex-wrap: wrap; gap: 1rem; justify-self: end; }
 .install-links > a:last-child { color: var(--accent); }
 .footer { display: flex; justify-content: space-between; align-items: center; gap: .75rem; min-height: 75px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
@@ -181,8 +204,8 @@ h2 { font-size: clamp(2rem, 4.2vw, 3.65rem); font-weight: 615; line-height: 1.05
 @media (max-width: 700px) {
   .nav-inner { gap: .75rem; }
   .nav-inner nav { gap: .8rem; justify-content: flex-end; }
-  .nav-inner nav a:nth-child(2) { display: none; }
-  .workspace-layout, .install { grid-template-columns: 1fr; }
+  .nav-inner nav a:nth-child(2), .nav-inner nav a:nth-child(3) { display: none; }
+  .memory-layout, .getting-started, .faq, .install { grid-template-columns: 1fr; }
   .install-links { justify-self: start; }
   .section-head { align-items: start; flex-direction: column; }
 }

@@ -50,25 +50,28 @@ rail.addEventListener("scroll", updateRailControls, { passive: true });
 new ResizeObserver(updateRailControls).observe(rail);
 updateRailControls();
 
-const workspaces = document.documentElement.lang === "vi"
+const memoryStates = document.documentElement.lang === "vi"
   ? {
-      work: ["Tài khoản công việc", "Tài liệu dự án", "Lịch nhóm"],
-      personal: ["Tài khoản cá nhân", "Trang để đọc sau", "Kế hoạch cuối tuần"],
+      before: ["Ba trang đang tải trong bộ nhớ", "Trang đọc sau · Đã tải", "Trang tham khảo · Đã tải"],
+      after: ["Một trang còn tải trong bộ nhớ", "Trang đọc sau · Đang ngủ", "Trang tham khảo · Đang ngủ"],
     }
   : {
-      work: ["Work account", "Project brief", "Team calendar"],
-      personal: ["Personal account", "Reading list", "Weekend plans"],
+      before: ["Three pages loaded", "Reading list · Loaded", "Reference page · Loaded"],
+      after: ["One page still loaded", "Reading list · Asleep", "Reference page · Asleep"],
     };
 const demoControls = document.querySelector(".demo-controls");
 const demoButtons = [...demoControls.querySelectorAll("button")];
-const demoItems = ["account", "first", "second"].map((id) => document.querySelector(`#demo-${id}`));
+const demoContent = document.querySelector(".demo-content");
+const demoItems = ["status", "second", "third"].map((id) => document.querySelector(`#demo-${id}`));
 
 demoControls.hidden = false;
 
 demoButtons.forEach((button) => {
   button.addEventListener("click", () => {
     demoButtons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
-    const labels = workspaces[button.dataset.workspace];
+    const mode = button.dataset.memory;
+    const labels = memoryStates[mode];
+    demoContent.dataset.mode = mode;
     demoItems.forEach((item, index) => {
       item.textContent = labels[index];
     });
