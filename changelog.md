@@ -37,6 +37,9 @@
 
 - **2026-11-28 (Phiên hiện tại):**
   - Giới hạn lệnh IPC theo WebView, mở và ghi vault an toàn, render dữ liệu nhập dưới dạng văn bản, kiểm tra phiên bản khi đồng bộ và giữ các tab của Split View trong workspace hiện hành.
+  - Tích hợp nút cửa sổ vào thanh công cụ Sen. Thêm chuyển động cho tab, workspace, Compact Mode và Command Palette. Cập nhật các phần tử giao diện theo trạng thái và hỗ trợ giảm chuyển động.
+  - Chuyển nhập dữ liệu sang hộp thoại Windows và xử lý file trong Rust. Hỗ trợ bookmark nhiều profile Chromium, CSV/HTML/JSON, ZIP xuất từ Safari và chọn vị trí lưu bản sao `.sen-sync`.
+  - Bổ sung địa chỉ mặc định cho máy chủ sync qua `SEN_SYNC_SERVER_URL` và hướng dẫn phục hồi trên máy mới hoặc sau khi cài lại.
   - Tích hợp 5 tính năng lấy cảm hứng từ Zen Browser: **Split View** (`Ctrl+Shift+V`), **Compact Mode** (`Ctrl+Shift+C`), **Workspaces** (`Main` / `Work` / `Dev` kèm Auto-Hibernate khi chuyển), **Glance** (`Alt+Click` xem trước link, `Esc` đóng trả RAM), và **Command Palette** (`Ctrl+K` tìm Tab/Bookmark/Command).
   - Viết lại `README.md` chuẩn repository mã nguồn mở chuyên nghiệp (Hero header, badges, Mermaid architecture, Quick Start, Sync Server API table, Keyboard Shortcuts).
   - Nâng cấp UX sau đăng nhập trong `src/ui/settings.html` & `src/main.rs` (Profile Card + Vault Viewer).

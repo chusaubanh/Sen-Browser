@@ -138,8 +138,38 @@ cargo run --release
 | `POST` | `/api/auth/login` | Authenticate via Argon2id & register device |
 | `GET` | `/api/account/me` | Fetch email, sync version & active devices |
 | `DELETE` | `/api/account/devices/{id}` | Revoke a device session |
-| `POST` | `/api/sync/push` | Upload encrypted `EncryptedBlob` & increment version |
-| `GET` | `/api/sync/pull` | Download latest encrypted `EncryptedBlob` |
+| `POST` | `/api/sync/push` | Upload an encrypted `EncryptedBlob` with `If-Match: "<version>"`. A stale version returns HTTP 412 and a missing precondition returns HTTP 428. |
+| `GET` | `/api/sync/pull` | Download the latest encrypted `EncryptedBlob` and its version in `ETag`. An empty vault returns HTTP 404 with `ETag: "0"`. |
+
+Update the browser and sync server together. Remote servers require HTTPS. The client accepts HTTP for localhost and loopback IP addresses.
+
+Push merges the latest remote bookmarks and passwords before uploading. If the server already has newer settings, the push preserves them and shows a message. Pull first to apply the server settings before making and publishing new local settings changes.
+
+### Sync across devices and after reinstalling
+
+The Rust server supports remote accounts. A public release needs an HTTPS address that both devices can reach. For a managed deployment, run the server behind an HTTPS reverse proxy, keep the SQLite database in persistent storage, test restores, and rate-limit registration and login. Set `SEN_SYNC_SERVER_URL` when building the Windows executable to prefill the managed server address. A runtime environment variable of the same name overrides the build default.
+
+1. On the first device, register on that server, import bookmarks or passwords, then use **Push Sync** with your vault passphrase.
+2. On another device or after a clean reinstall, sign in to the same server and use **Pull Sync** with the same vault passphrase. The current sync restores vault passwords, bookmarks and browser settings.
+3. A local account uses the vault in the Windows profile. Keep an exported `.sen-sync` backup somewhere outside that profile if you need to restore after a reset or move to another machine.
+
+Push and Pull are manual. Keep the vault passphrase available for restores. The server never receives it and cannot recover it. Email verification and account recovery would need to be implemented before offering a managed public account service.
+
+### Safari extension compatibility
+
+Safari extensions distributed through the App Store are Apple-platform app extensions. Some source code and manifest formats are portable, but the packaged WinCairo runtime lacks a Safari Web Extension host. Its native content-rule store is also disabled. [Apple Safari Web Extensions documentation](https://developer.apple.com/documentation/safariservices/safari-web-extensions?changes=_5) · [WebKit extension host APIs](https://webkit.org/blog/16574/webkit-features-in-safari-18-4/#web-extensions)
+
+In Settings, **Import Safari Export (ZIP)** reads bookmark HTML and password CSV from the archive in memory, then saves them to the encrypted vault. Importing the individual HTML and CSV files is also supported. Safari history, extensions, payment cards and the password CSV’s OTP and notes fields are outside this import. [Safari export format](https://developer.apple.com/documentation/safariservices/importing-data-exported-from-safari?changes=_3)
+
+## Windows daily-driver roadmap
+
+| Milestone | Release evidence |
+| --- | --- |
+| **Private beta** | Track the shipped WebKit revision, establish a patch and rollback process, and test Windows installs, imports, encrypted restore and renderer crash recovery in clean profiles. Keep Split View, Glance and Workspaces responsive during imports and sync. |
+| **Public beta** | Verify site journeys for sign-in, document editing, video calls, media, downloads, uploads and PDF/print. Add managed account onboarding and recovery, then test Push/Pull and restore on two clean Windows machines. |
+| **Daily-driver candidate** | Publish comparable startup, tab-switch, memory and responsiveness results against Edge or Chrome on the same hardware. Cover the required web APIs with Web Platform Tests, and validate extension permissions and compatibility against a small list of extensions before promising ecosystem support. |
+
+Keep WinCairo as the independent-engine candidate while measuring whether its Windows platform support and maintenance costs meet these milestones. Use real browsing journeys alongside Speedometer, which measures web application responsiveness. [WebKit Windows port](https://docs.webkit.org/Ports/WindowsPort.html) · [Web Platform Tests](https://web-platform-tests.org/) · [Speedometer 3.1](https://www.browserbench.org/Speedometer3.1/about.html)
 
 ---
 

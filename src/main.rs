@@ -2,18 +2,20 @@
 
 mod engine;
 mod features;
+#[path = "ui/file_dialog.rs"]
+mod file_dialog;
 
-use engine::webkit_ffi;
+use engine::{loading_cover::LoadingCover, webkit_ffi};
 use features::{adblock, importer, ram_manager, settings, sync, vault};
 use ram_manager::RamManager;
 use settings::{BrowserSettings, SearchEngine};
 use sync::SyncAccount;
 use vault::{EncryptedBlob, VaultData};
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::ffi::c_void;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, OnceLock,
 };
 use std::time::Instant;
@@ -21,14 +23,13 @@ use tao::{
     dpi::LogicalSize,
     event::{Event, WindowEvent},
     event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
-    platform::windows::WindowExtWindows,
-    window::{Window, WindowBuilder},
+    platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
+    window::{Theme, Window, WindowBuilder},
 };
 use webkit_ffi::{
-    api, focus_hwnd, from_wk_string, from_wk_url, set_hwnd_bounds, set_hwnd_visible, to_wk_string,
+    api, apply_view_placements, focus_hwnd, from_wk_url, to_wk_string, ViewPlacement,
     WKClientBase, WKContextRef, WKFramePolicyListenerRef, WKNavigationActionRef,
-    WKPageNavigationClientV0, WKPageRef, WKScriptMessageHandlerClientV0, WKScriptMessageRef,
-    WKTypeRef, WKUserContentControllerRef, WKViewRef,
+    WKPageNavigationClientV0, WKPageRef, WKTypeRef, WKViewRef,
     K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -44,17 +45,54 @@ const SETTINGS_URL: &str = "sen://settings";
 
 static EVENT_PROXY: OnceLock<EventLoopProxy<UserEvent>> = OnceLock::new();
 static ADBLOCK_GLOBAL: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+static NEXT_VIEW_ID: AtomicU64 = AtomicU64::new(1);
+const IPC_TOKEN_PLACEHOLDER: &str = "__SEN_IPC_TOKEN__";
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 enum UserEvent {
-    Ipc(String),
+    Ipc { view_id: u64, message: IpcMessage, page_url: String },
     AdBlocked,
+    ImportFinished(Result<CompletedImport, String>),
+}
+
+#[derive(Debug, Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum ImportKind {
+    LocalBookmarks,
+    Passwords,
+    Bookmarks,
+    SafariZip,
+    Backup,
+}
+
+impl ImportKind {
+    fn filter(self) -> Option<&'static str> {
+        match self {
+            Self::LocalBookmarks => None,
+            Self::Passwords => Some("Password CSV\0*.csv\0\0"),
+            Self::Bookmarks => Some("Bookmarks HTML or JSON\0*.html;*.htm;*.json\0\0"),
+            Self::SafariZip => Some("Safari export ZIP\0*.zip\0\0"),
+            Self::Backup => Some("Encrypted Sen backup\0*.sen-sync;*.json\0\0"),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct CompletedImport {
+    vault: VaultData,
+    settings: Option<BrowserSettings>,
+    message: String,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum IpcMessage {
     UiReady,
+    ContentReady,
+    WindowDrag,
+    WindowMinimize,
+    WindowToggleMaximize,
+    WindowClose,
     Navigate { url: String },
     NewTab,
     CloseTab { id: u64 },
@@ -77,21 +115,16 @@ enum IpcMessage {
     OpenSettings,
     RequestSettings,
     SaveSettings { settings: BrowserSettings },
-    AutoImportBookmarks { passphrase: String },
-    ImportPasswordsCsv { csv: String, passphrase: String },
-    ImportBookmarksFile { content: String, passphrase: String },
+    ImportBrowserData { kind: ImportKind, passphrase: String },
     SyncRegister { server_url: String, email: String, password: String },
     SyncLogin { server_url: String, email: String, password: String },
     SyncLogout,
     SyncPush { passphrase: String },
     SyncPull { passphrase: String },
     ExportSyncFile { passphrase: String },
-    ImportSyncFile { content: String, passphrase: String },
-    RequestVaultView,
+    RequestVaultView { passphrase: String },
     OpenNewTab { url: String },
     PageMeta {
-        tab_id: u64,
-        url: String,
         title: String,
         #[serde(default)]
         favicon: String,
@@ -99,6 +132,50 @@ enum IpcMessage {
     },
     Shortcut { key: String },
     AdBlocked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ViewRole {
+    Chrome,
+    NewTab,
+    Settings,
+    Palette,
+    Web,
+    Glance,
+}
+
+impl ViewRole {
+    fn allows(self, msg: &IpcMessage, user_gesture: bool) -> bool {
+        use IpcMessage::*;
+        match self {
+            Self::Chrome => matches!(msg, UiReady | Navigate { .. } | NewTab | CloseTab { .. }
+                | CloseActiveTab | SwitchTab { .. } | SwitchWorkspace { .. } | Back | Forward
+                | Reload | SleepInactive | ToggleAdblock | ToggleTheme | ToggleSplit
+                | ToggleCompact | TogglePalette | CloseOverlays | OpenSettings | Shortcut { .. }
+                | WindowDrag | WindowMinimize | WindowToggleMaximize | WindowClose),
+            Self::NewTab => matches!(msg, ContentReady | Navigate { .. } | Shortcut { .. } | CloseOverlays),
+            Self::Settings => matches!(msg, ContentReady | RequestSettings | SaveSettings { .. }
+                | ImportBrowserData { .. }
+                | SyncRegister { .. } | SyncLogin { .. } | SyncLogout | SyncPush { .. } | SyncPull { .. }
+                | ExportSyncFile { .. } | RequestVaultView { .. }
+                | OpenNewTab { .. } | Shortcut { .. } | CloseOverlays),
+            Self::Palette => matches!(msg, ClosePalette | PaletteReady | SwitchTab { .. } | OpenNewTab { .. }
+                | ToggleSplit | ToggleCompact | SleepInactive | ToggleTheme | OpenSettings),
+            Self::Web => matches!(msg, PageMeta { .. } | AdBlocked)
+                || (user_gesture && matches!(msg, OpenNewTab { .. } | OpenGlance { .. } | Shortcut { .. } | CloseOverlays)),
+            Self::Glance => matches!(msg, CloseOverlays),
+        }
+    }
+
+    fn is_internal(self) -> bool {
+        !matches!(self, Self::Web | Self::Glance)
+    }
+}
+
+struct ViewClient {
+    id: u64,
+    role: ViewRole,
+    token: String,
 }
 
 #[derive(Serialize)]
@@ -123,24 +200,42 @@ struct UiState {
     blocked_count: u64,
     sleeping_count: usize,
     dark_mode: bool,
+    window_maximized: bool,
 }
 
 struct WebKitViewHandle {
     view: WKViewRef,
     page: WKPageRef,
     hwnd: HWND,
+    layout_bounds: Cell<Option<(i32, i32, i32, i32)>>,
+    loading_cover: Option<LoadingCover>,
     _nav_client: Box<WKPageNavigationClientV0>,
-    _msg_client: Box<WKScriptMessageHandlerClientV0>,
+    client: Box<ViewClient>,
+}
+
+impl WebKitViewHandle {
+    fn plan_placement(&self, bounds: Option<(i32, i32, i32, i32)>) -> Option<ViewPlacement> {
+        let changed = bounds.filter(|bounds| self.layout_bounds.get() != Some(*bounds));
+        if let Some((_, _, width, height)) = changed {
+            if let Some(cover) = &self.loading_cover {
+                cover.resize(width, height);
+            }
+            self.layout_bounds.set(changed);
+        }
+        ViewPlacement::new(self.hwnd, changed, bounds.is_some())
+    }
 }
 
 impl Drop for WebKitViewHandle {
     fn drop(&mut self) {
+        self.loading_cover = None;
         if !self.view.is_null() {
-            set_hwnd_visible(self.hwnd, false);
             unsafe {
-                (api().wk_view_set_parent_window)(self.view, std::ptr::null_mut());
-                if !self.page.is_null() {
-                    (api().wk_page_close)(self.page);
+                use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, IsWindow};
+                // WinCairo closes the page and unregisters the parent listener in WM_DESTROY.
+                // Keep the native view and its client info alive until that handler completes.
+                if IsWindow(self.hwnd) != 0 {
+                    DestroyWindow(self.hwnd);
                 }
                 (api().wk_release)(self.view);
             }
@@ -165,17 +260,22 @@ struct BrowserState {
     tabs: HashMap<u64, Tab>,
     order: Vec<u64>,
     active_id: u64,
+    focus_after_layout: bool,
+    retiring_views: Vec<WebKitViewHandle>,
+    import_pending: bool,
     workspaces: Vec<String>,
     active_workspace: String,
     split_tab_id: Option<u64>,
     compact_mode: bool,
+    window_maximized: bool,
     next_id: u64,
     adblock_enabled: Arc<AtomicBool>,
     blocked_count: u64,
     dark_mode: bool,
     ram_manager: RamManager,
     settings: BrowserSettings,
-    vault: VaultData,
+    vault_bookmarks: Vec<vault::Bookmark>,
+    vault_credential_count: usize,
     account: Option<SyncAccount>,
     glance_view: Option<WebKitViewHandle>,
     palette_view: Option<WebKitViewHandle>,
@@ -190,17 +290,22 @@ impl BrowserState {
             tabs: HashMap::new(),
             order: Vec::new(),
             active_id: 0,
+            focus_after_layout: false,
+            retiring_views: Vec::new(),
+            import_pending: false,
             workspaces: vec!["Main".to_string(), "Work".to_string(), "Dev".to_string()],
             active_workspace: "Main".to_string(),
             split_tab_id: None,
             compact_mode: false,
+            window_maximized: false,
             next_id: 1,
             adblock_enabled,
             blocked_count: 0,
             dark_mode,
             ram_manager: RamManager::new(timeout),
             settings,
-            vault: VaultData::default(),
+            vault_bookmarks: Vec::new(),
+            vault_credential_count: 0,
             account: SyncAccount::load(),
             glance_view: None,
             palette_view: None,
@@ -209,6 +314,32 @@ impl BrowserState {
 
     fn is_adblock_enabled(&self) -> bool {
         self.adblock_enabled.load(Ordering::Relaxed)
+    }
+
+    fn ipc_source(&self, chrome: &WebKitViewHandle, id: u64) -> Option<(ViewRole, Option<u64>)> {
+        if chrome.client.id == id {
+            return Some((ViewRole::Chrome, None));
+        }
+        for view in [&self.palette_view, &self.glance_view].into_iter().flatten() {
+            if view.client.id == id {
+                return Some((view.client.role, None));
+            }
+        }
+        self.tabs.values().find_map(|tab| {
+            let view = tab.wk.as_ref()?;
+            (view.client.id == id).then_some((view.client.role, Some(tab.id)))
+        })
+    }
+
+    fn remember_vault(&mut self, data: &VaultData) {
+        self.vault_bookmarks.clone_from(&data.bookmarks);
+        self.vault_credential_count = data.credentials.len();
+    }
+
+    fn merge_vault(&mut self, passphrase: &str, incoming: VaultData) -> Result<(VaultData, (usize, usize)), String> {
+        let (data, counts) = VaultData::merge_encrypted(passphrase, incoming)?;
+        self.remember_vault(&data);
+        Ok((data, counts))
     }
 
     fn sync_ui(&self, chrome: &WebKitViewHandle) {
@@ -244,6 +375,7 @@ impl BrowserState {
             blocked_count: self.blocked_count,
             sleeping_count,
             dark_mode: self.dark_mode,
+            window_maximized: self.window_maximized,
         };
 
         if let Ok(json) = serde_json::to_string(&state) {
@@ -252,30 +384,14 @@ impl BrowserState {
     }
 }
 
-unsafe extern "C" fn on_script_message(
-    _controller: WKUserContentControllerRef,
-    message: WKScriptMessageRef,
-    _client_info: *const c_void,
-) {
-    eprintln!("[cb] on_script_message enter: {:?}", message);
-    let body = (api().wk_script_message_get_body)(message);
-    eprintln!("[cb] body={:?}", body);
-    let text = from_wk_string(body);
-    eprintln!("[cb] text={}", text);
-    if !text.is_empty() {
-        if let Some(proxy) = EVENT_PROXY.get() {
-            let _ = proxy.send_event(UserEvent::Ipc(text));
-        }
-    }
-}
-
 unsafe extern "C" fn on_decide_policy(
-    _page: WKPageRef,
+    page: WKPageRef,
     navigation_action: WKNavigationActionRef,
     listener: WKFramePolicyListenerRef,
     _user_data: WKTypeRef,
-    _client_info: *const c_void,
+    client_info: *const std::ffi::c_void,
 ) {
+    let client = &*client_info.cast::<ViewClient>();
     if !navigation_action.is_null() {
         let req = (api().wk_navigation_action_copy_request)(navigation_action);
         if !req.is_null() {
@@ -287,18 +403,52 @@ unsafe extern "C" fn on_decide_policy(
             (api().wk_release)(req);
 
             if let Some(query) = url_str.strip_prefix("https://sen-ipc.local/?") {
+                let user_gesture = client.role == ViewRole::Web
+                    && (api().wk_navigation_action_has_unconsumed_user_gesture)(navigation_action);
                 (api().wk_frame_policy_listener_ignore)(listener);
+                let mut raw = None;
+                let mut token = None;
                 for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
-                    if k == "msg" {
-                        if let Some(proxy) = EVENT_PROXY.get() {
-                            let _ = proxy.send_event(UserEvent::Ipc(v.into_owned()));
+                    match k.as_ref() {
+                        "msg" => raw = Some(v),
+                        "token" => token = Some(v),
+                        _ => {}
+                    }
+                }
+                if client.role.is_internal() && token.as_deref() != Some(client.token.as_str()) {
+                    return;
+                }
+                let Some(message) = raw.and_then(|raw| serde_json::from_str(&raw).ok()) else {
+                    return;
+                };
+                if client.role.allows(&message, user_gesture) {
+                    let page_url = if matches!(&message, IpcMessage::PageMeta { .. }) {
+                        let url = (api().wk_page_copy_active_url)(page);
+                        let value = from_wk_url(url);
+                        if !url.is_null() {
+                            (api().wk_release)(url);
                         }
-                        break;
+                        value
+                    } else {
+                        String::new()
+                    };
+                    if let Some(proxy) = EVENT_PROXY.get() {
+                        let _ = proxy.send_event(UserEvent::Ipc { view_id: client.id, message, page_url });
                     }
                 }
                 return;
             }
 
+            // WebKit may use an empty or synthetic URL for its in-memory HTML loads.
+            let local_document = url_str.is_empty() || url_str == "about:blank" || url_str.starts_with("applewebdata:");
+            if client.role.is_internal() && !local_document {
+                (api().wk_frame_policy_listener_ignore)(listener);
+                return;
+            }
+            if !client.role.is_internal() && url_str.starts_with("sen:") {
+                (api().wk_frame_policy_listener_ignore)(listener);
+                return;
+            }
             let enabled = ADBLOCK_GLOBAL
                 .get()
                 .map(|f| f.load(Ordering::Relaxed))
@@ -342,14 +492,24 @@ fn load_url(page: WKPageRef, url: &str) {
     }
 }
 
-fn load_html(page: WKPageRef, html: &str) {
-    let wk_html = to_wk_string(html);
+fn web_url(raw: &str) -> bool {
+    url::Url::parse(raw).is_ok_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+}
+
+fn load_html(view: &WebKitViewHandle, html: &str) {
+    let html = if matches!(view.client.role, ViewRole::NewTab | ViewRole::Settings) {
+        let script = format!("<script>{}</script>\n</body>", adblock::TAB_INIT_SCRIPT);
+        html.replacen("</body>", &script, 1)
+    } else {
+        html.to_string()
+    };
+    let wk_html = to_wk_string(&html.replace(IPC_TOKEN_PLACEHOLDER, &view.client.token));
     let wk_base = unsafe {
         let c = std::ffi::CString::new("about:blank").unwrap();
         (api().wk_url_create_with_utf8_cstring)(c.as_ptr())
     };
     unsafe {
-        (api().wk_page_load_html_string)(page, wk_html, wk_base);
+        (api().wk_page_load_html_string)(view.page, wk_html, wk_base);
         (api().wk_release)(wk_html);
         (api().wk_release)(wk_base);
     }
@@ -423,7 +583,7 @@ fn send_palette_data(state: &BrowserState) {
             });
         }
     }
-    for b in &state.vault.bookmarks {
+    for b in &state.vault_bookmarks {
         items.push(PaletteItem {
             title: b.title.clone(),
             kind: "Bookmark".to_string(),
@@ -461,6 +621,7 @@ fn send_palette_data(state: &BrowserState) {
 fn open_palette(window: &Window, state: &mut BrowserState) {
     if state.palette_view.is_some() {
         state.palette_view = None;
+        focus_active_tab(state);
         return;
     }
     let size = window.inner_size();
@@ -479,10 +640,10 @@ fn open_palette(window: &Window, state: &mut BrowserState) {
         state.shared_ctx,
         bounds,
         None,
-        false,
+        ViewRole::Palette,
         state.settings.background_cpu_limit,
     );
-    load_html(pv.page, &themed_html(PALETTE_HTML, state.dark_mode));
+    load_html(&pv, &themed_html(PALETTE_HTML, state.dark_mode));
     focus_hwnd(pv.hwnd);
     state.palette_view = Some(pv);
 }
@@ -503,7 +664,7 @@ fn open_glance(window: &Window, state: &mut BrowserState, url: &str) {
         state.shared_ctx,
         bounds,
         Some(adblock::TAB_INIT_SCRIPT),
-        true,
+        ViewRole::Glance,
         state.settings.background_cpu_limit,
     );
     load_url(gv.page, url);
@@ -513,31 +674,36 @@ fn open_glance(window: &Window, state: &mut BrowserState, url: &str) {
 
 fn layout_views(window: &Window, chrome: &WebKitViewHandle, state: &mut BrowserState) {
     let cb = chrome_bounds_for(window, state.compact_mode);
-    set_hwnd_bounds(chrome.hwnd, cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top);
+    let mut placements = Vec::with_capacity(state.tabs.len() + state.retiring_views.len() + 1);
+    placements.extend(chrome.plan_placement(Some((cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top))));
 
     let full = content_bounds_for(window, state.compact_mode);
     let w = (full.right - full.left).max(2);
     let h = (full.bottom - full.top).max(1);
+    let split_id = state.split_tab_id.filter(|id| {
+        *id != state.active_id
+            && state.tabs.get(id).is_some_and(|tab| tab.workspace == state.active_workspace)
+    });
+    state.split_tab_id = split_id;
 
-    let split_id = state.split_tab_id.filter(|id| *id != state.active_id && state.tabs.contains_key(id));
-    if split_id.is_none() {
-        state.split_tab_id = None;
+    for (&id, tab) in &state.tabs {
+        let Some(view) = &tab.wk else { continue };
+        let bounds = if id == state.active_id {
+            let width = if split_id.is_some() { w / 2 } else { w };
+            Some((full.left, full.top, width, h))
+        } else if Some(id) == split_id {
+            let half = w / 2;
+            Some((full.left + half, full.top, w - half, h))
+        } else {
+            None
+        };
+        placements.extend(view.plan_placement(bounds));
     }
-
-    for (&id, tab) in state.tabs.iter() {
-        if let Some(wk) = &tab.wk {
-            if id == state.active_id {
-                let width = if split_id.is_some() { w / 2 } else { w };
-                set_hwnd_bounds(wk.hwnd, full.left, full.top, width, h);
-                set_hwnd_visible(wk.hwnd, true);
-            } else if Some(id) == split_id {
-                let half = w / 2;
-                set_hwnd_bounds(wk.hwnd, full.left + half, full.top, w - half, h);
-                set_hwnd_visible(wk.hwnd, true);
-            } else {
-                set_hwnd_visible(wk.hwnd, false);
-            }
-        }
+    placements.extend(state.retiring_views.iter().filter_map(|view| view.plan_placement(None)));
+    apply_view_placements(&placements);
+    state.retiring_views.clear();
+    if std::mem::take(&mut state.focus_after_layout) {
+        focus_active_tab(state);
     }
 }
 
@@ -546,7 +712,7 @@ fn create_webkit_view(
     shared_ctx: WKContextRef,
     bounds: RECT,
     init_script: Option<&str>,
-    is_content: bool,
+    role: ViewRole,
     bg_cpu_limit: f64,
 ) -> WebKitViewHandle {
     let a = api();
@@ -559,20 +725,18 @@ fn create_webkit_view(
         (a.wk_page_configuration_set_preferences)(cfg, prefs);
 
         let ucc = (a.wk_user_content_controller_create)();
-        let msg_client = Box::new(WKScriptMessageHandlerClientV0 {
-            base: WKClientBase {
-                version: 0,
-                client_info: std::ptr::null(),
-            },
-            did_post_message: Some(on_script_message),
+        let client = Box::new(ViewClient {
+            id: NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed),
+            role,
+            token: role.is_internal().then(|| format!("{:032x}", rand::random::<u128>())).unwrap_or_default(),
         });
 
         if let Some(script_src) = init_script {
-            let wk_src = to_wk_string(script_src);
+            let wk_src = to_wk_string(&script_src.replace(IPC_TOKEN_PLACEHOLDER, &client.token));
             let user_script = (a.wk_user_script_create_with_source)(
                 wk_src,
                 K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
-                false,
+                true,
             );
             (a.wk_user_content_controller_add_user_script)(ucc, user_script);
             (a.wk_release)(user_script);
@@ -588,12 +752,11 @@ fn create_webkit_view(
         let nav_client = Box::new(WKPageNavigationClientV0 {
             base: WKClientBase {
                 version: 0,
-                client_info: std::ptr::null(),
+                client_info: (&*client as *const ViewClient).cast(),
             },
             decide_policy_for_navigation_action: Some(on_decide_policy),
             _reserved: [std::ptr::null(); 24],
         });
-        let _ = is_content;
         (a.wk_page_set_page_navigation_client)(page, &*nav_client);
 
         (a.wk_release)(ucc);
@@ -604,8 +767,10 @@ fn create_webkit_view(
             view,
             page,
             hwnd,
+            layout_bounds: Cell::new(None),
+            loading_cover: None,
             _nav_client: nav_client,
-            _msg_client: msg_client,
+            client,
         }
     }
 }
@@ -621,26 +786,36 @@ fn themed_html(template: &str, dark_mode: bool) -> String {
 fn spawn_tab_webview(
     window: &Window,
     shared_ctx: WKContextRef,
-    tab_id: u64,
     url: &str,
     bg_cpu_limit: f64,
     dark_mode: bool,
 ) -> WebKitViewHandle {
-    let script = format!("window.__senTabId = {tab_id};\n{}", adblock::TAB_INIT_SCRIPT);
-    let wk = create_webkit_view(
+    let role = match url {
+        NEWTAB_URL => ViewRole::NewTab,
+        SETTINGS_URL => ViewRole::Settings,
+        _ => ViewRole::Web,
+    };
+    let bounds = content_bounds(window);
+    let width = bounds.right - bounds.left;
+    let height = bounds.bottom - bounds.top;
+    // Keep each new view outside the client area until the layout commits.
+    let initial_bounds = RECT { left: -width.max(1), right: 0, ..bounds };
+    let mut wk = create_webkit_view(
         window.hwnd() as HWND,
         shared_ctx,
-        content_bounds(window),
-        Some(&script),
-        true,
+        initial_bounds,
+        (role == ViewRole::Web).then_some(adblock::TAB_INIT_SCRIPT),
+        role,
         bg_cpu_limit,
     );
-    if url == NEWTAB_URL {
-        load_html(wk.page, &themed_html(NEWTAB_HTML, dark_mode));
-    } else if url == SETTINGS_URL {
-        load_html(wk.page, &themed_html(SETTINGS_HTML, dark_mode));
-    } else {
-        load_url(wk.page, url);
+    match role {
+        ViewRole::NewTab | ViewRole::Settings => {
+            let settings = role == ViewRole::Settings;
+            wk.loading_cover = LoadingCover::new(wk.hwnd, width, height, dark_mode, settings);
+            let template = if settings { SETTINGS_HTML } else { NEWTAB_HTML };
+            load_html(&wk, &themed_html(template, dark_mode));
+        }
+        _ => load_url(wk.page, url),
     }
     wk
 }
@@ -685,16 +860,9 @@ fn create_tab(window: &Window, state: &mut BrowserState, target: Option<&str>) {
             }
         });
 
-    if let Some(prev) = state.tabs.get(&state.active_id) {
-        if let Some(wk) = &prev.wk {
-            set_hwnd_visible(wk.hwnd, false);
-        }
-    }
-
     let wk = spawn_tab_webview(
         window,
         state.shared_ctx,
-        tab_id,
         &initial_url,
         state.settings.background_cpu_limit,
         state.dark_mode,
@@ -721,6 +889,7 @@ fn create_tab(window: &Window, state: &mut BrowserState, target: Option<&str>) {
     state.tabs.insert(tab_id, tab);
     state.order.push(tab_id);
     state.active_id = tab_id;
+    state.focus_after_layout = true;
 }
 
 fn switch_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
@@ -729,9 +898,6 @@ fn switch_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
     }
     if let Some(prev) = state.tabs.get_mut(&state.active_id) {
         prev.last_active = Instant::now();
-        if let Some(wk) = &prev.wk {
-            set_hwnd_visible(wk.hwnd, false);
-        }
     }
     let shared_ctx = state.shared_ctx;
     let cpu_limit = state.settings.background_cpu_limit;
@@ -739,57 +905,58 @@ fn switch_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
     if let Some(next) = state.tabs.get_mut(&target_id) {
         next.last_active = Instant::now();
         if next.sleeping || next.wk.is_none() {
-            next.wk = Some(spawn_tab_webview(window, shared_ctx, target_id, &next.url, cpu_limit, dark_mode));
+            next.wk = Some(spawn_tab_webview(window, shared_ctx, &next.url, cpu_limit, dark_mode));
             next.sleeping = false;
         }
-        if let Some(wk) = &next.wk {
-            set_hwnd_visible(wk.hwnd, true);
-            focus_hwnd(wk.hwnd);
-        }
     }
+    let previous_id = state.active_id;
     state.active_id = target_id;
+    state.focus_after_layout = true;
+    let target_workspace = &state.tabs[&target_id].workspace;
+    if state.active_workspace != *target_workspace {
+        state.active_workspace.clone_from(target_workspace);
+        state.split_tab_id = None;
+        hibernate_other_workspaces(state);
+    } else if state.split_tab_id == Some(target_id) {
+        state.split_tab_id = state.tabs.contains_key(&previous_id).then_some(previous_id);
+    }
+}
+
+fn focus_active_tab(state: &BrowserState) {
+    if let Some(view) = state.tabs.get(&state.active_id).and_then(|tab| tab.wk.as_ref()) {
+        focus_hwnd(view.hwnd);
+    }
 }
 
 fn close_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
-    if state.order.len() <= 1 {
-        let dark_mode = state.dark_mode;
-        if let Some(tab) = state.tabs.get_mut(&target_id) {
-            tab.url = NEWTAB_URL.to_string();
-            tab.title = "New Tab".to_string();
-            tab.favicon.clear();
-            tab.loading = false;
-            tab.sleeping = false;
-            if let Some(wk) = &tab.wk {
-                load_html(wk.page, &themed_html(NEWTAB_HTML, dark_mode));
-            }
-        }
+    let Some(pos) = state.order.iter().position(|&id| id == target_id) else {
         return;
+    };
+    state.order.remove(pos);
+    if state.split_tab_id == Some(target_id) {
+        state.split_tab_id = None;
     }
-
-    let pos = state.order.iter().position(|&id| id == target_id);
-    state.order.retain(|&id| id != target_id);
-
+    state.retiring_views.extend(state.tabs.remove(&target_id).and_then(|tab| tab.wk));
     if state.active_id == target_id {
-        let next_idx = pos.unwrap_or(0).min(state.order.len().saturating_sub(1));
-        if let Some(&next_id) = state.order.get(next_idx) {
-            state.active_id = next_id;
-            let shared_ctx = state.shared_ctx;
-            let cpu_limit = state.settings.background_cpu_limit;
-            let dark_mode = state.dark_mode;
-            if let Some(tab) = state.tabs.get_mut(&next_id) {
-                if tab.sleeping || tab.wk.is_none() {
-                    tab.wk = Some(spawn_tab_webview(window, shared_ctx, next_id, &tab.url, cpu_limit, dark_mode));
-                    tab.sleeping = false;
-                }
-                if let Some(wk) = &tab.wk {
-                    set_hwnd_visible(wk.hwnd, true);
-                    focus_hwnd(wk.hwnd);
-                }
-            }
+        let (before, after) = state.order.split_at(pos);
+        let next = after.iter().chain(before.iter().rev()).copied()
+            .find(|id| state.tabs[id].workspace == state.active_workspace);
+        if let Some(next_id) = next {
+            switch_tab(window, state, next_id);
+        } else {
+            create_tab(window, state, Some(NEWTAB_URL));
         }
     }
+}
 
-    state.tabs.remove(&target_id);
+fn hibernate_other_workspaces(state: &mut BrowserState) {
+    for tab in state.tabs.values_mut() {
+        if tab.workspace != state.active_workspace && tab.url != NEWTAB_URL && !tab.sleeping {
+            state.retiring_views.extend(tab.wk.take());
+            tab.sleeping = true;
+            tab.loading = false;
+        }
+    }
 }
 
 fn sleep_inactive_tabs(state: &mut BrowserState, force_all_background: bool) {
@@ -818,23 +985,28 @@ fn navigate_active(window: &Window, state: &mut BrowserState, raw_url: &str) {
     let cpu_limit = state.settings.background_cpu_limit;
     let dark_mode = state.dark_mode;
     if let Some(tab) = state.tabs.get_mut(&state.active_id) {
+        let role = match url.as_str() {
+            NEWTAB_URL => ViewRole::NewTab,
+            SETTINGS_URL => ViewRole::Settings,
+            _ => ViewRole::Web,
+        };
+        let reuse_view = role == ViewRole::Web
+            && tab.wk.as_ref().is_some_and(|view| view.client.role == ViewRole::Web);
         tab.url = url.clone();
         tab.last_active = Instant::now();
-        if tab.sleeping || tab.wk.is_none() {
-            tab.wk = Some(spawn_tab_webview(window, shared_ctx, tab.id, &url, cpu_limit, dark_mode));
+        tab.title = match role {
+            ViewRole::NewTab => "New Tab".to_string(),
+            ViewRole::Settings => "Settings".to_string(),
+            _ => url.clone(),
+        };
+        tab.favicon.clear();
+        if !reuse_view {
+            let view = spawn_tab_webview(window, shared_ctx, &url, cpu_limit, dark_mode);
+            state.retiring_views.extend(tab.wk.replace(view));
+            state.focus_after_layout = true;
             tab.sleeping = false;
-            return;
-        }
-        if let Some(wk) = &tab.wk {
-            if url == NEWTAB_URL {
-                tab.title = "New Tab".to_string();
-                load_html(wk.page, &themed_html(NEWTAB_HTML, dark_mode));
-            } else if url == SETTINGS_URL {
-                tab.title = "Settings".to_string();
-                load_html(wk.page, &themed_html(SETTINGS_HTML, dark_mode));
-            } else {
-                load_url(wk.page, &url);
-            }
+        } else if let Some(wk) = &tab.wk {
+            load_url(wk.page, &url);
         }
     }
 }
@@ -843,7 +1015,7 @@ fn open_or_focus_settings(window: &Window, state: &mut BrowserState) {
     if let Some(&existing_id) = state
         .order
         .iter()
-        .find(|&&id| state.tabs.get(&id).is_some_and(|t| t.url == SETTINGS_URL))
+        .find(|&&id| state.tabs.get(&id).is_some_and(|t| t.url == SETTINGS_URL && t.workspace == state.active_workspace))
     {
         switch_tab(window, state, existing_id);
         return;
@@ -857,6 +1029,7 @@ struct SyncStatusPayload {
     bm_count: usize,
     account_email: String,
     server_url: String,
+    default_server_url: Option<String>,
     device_name: String,
     toast: Option<String>,
     is_error: bool,
@@ -864,10 +1037,11 @@ struct SyncStatusPayload {
 
 fn send_sync_status(state: &BrowserState, toast: Option<String>, is_error: bool) {
     let payload = SyncStatusPayload {
-        cred_count: state.vault.credentials.len(),
-        bm_count: state.vault.bookmarks.len(),
+        cred_count: state.vault_credential_count,
+        bm_count: state.vault_bookmarks.len(),
         account_email: state.account.as_ref().map(|a| a.email.clone()).unwrap_or_default(),
         server_url: state.account.as_ref().map(|a| a.server_url.clone()).unwrap_or_default(),
+        default_server_url: sync::default_server_url(),
         device_name: state
             .account
             .as_ref()
@@ -879,10 +1053,8 @@ fn send_sync_status(state: &BrowserState, toast: Option<String>, is_error: bool)
     if let Ok(json) = serde_json::to_string(&payload) {
         let js = format!("window.__updateSyncStatus && window.__updateSyncStatus({json});");
         for tab in state.tabs.values() {
-            if tab.url == SETTINGS_URL {
-                if let Some(wk) = &tab.wk {
-                    eval_js(wk.page, &js);
-                }
+            if let Some(wk) = tab.wk.as_ref().filter(|wk| wk.client.role == ViewRole::Settings) {
+                eval_js(wk.page, &js);
             }
         }
     }
@@ -892,13 +1064,126 @@ fn sync_settings_tabs(state: &BrowserState) {
     if let Ok(json) = serde_json::to_string(&state.settings) {
         let js = format!("window.__loadSettings && window.__loadSettings({json});");
         for tab in state.tabs.values() {
-            if tab.url == SETTINGS_URL {
-                if let Some(wk) = &tab.wk {
-                    eval_js(wk.page, &js);
-                }
+            if let Some(wk) = tab.wk.as_ref().filter(|wk| wk.client.role == ViewRole::Settings) {
+                eval_js(wk.page, &js);
             }
         }
     }
+}
+
+fn apply_settings(state: &mut BrowserState, config: BrowserSettings) -> Result<(), String> {
+    config.save()?;
+    state.dark_mode = config.dark_mode;
+    state.adblock_enabled.store(config.adblock_enabled, Ordering::Relaxed);
+    state.ram_manager.idle_timeout = std::time::Duration::from_secs(config.sleep_timeout_secs);
+    let script = format!("window.__senAdblockEnabled = {};", config.adblock_enabled);
+    for wk in state.tabs.values().filter_map(|tab| tab.wk.as_ref()).chain(state.glance_view.as_ref()) {
+        eval_js(wk.page, &script);
+    }
+    state.settings = config;
+    apply_theme_to_tabs(state);
+    Ok(())
+}
+
+fn report_sync_result(state: &BrowserState, result: Result<String, String>) {
+    match result {
+        Ok(message) => send_sync_status(state, Some(message), false),
+        Err(error) => send_sync_status(state, Some(error), true),
+    }
+}
+
+fn report_import(state: &BrowserState, result: Result<String, String>) {
+    let (message, failed) = match result {
+        Ok(message) => (message, false),
+        Err(message) => (message, true),
+    };
+    if let Ok(message) = serde_json::to_string(&message) {
+        let script = format!("window.__setImportStatus?.({message}, {failed});");
+        for view in state.tabs.values().filter_map(|tab| tab.wk.as_ref())
+            .filter(|view| view.client.role == ViewRole::Settings)
+        {
+            eval_js(view.page, &script);
+        }
+    }
+    send_sync_status(state, None, false);
+}
+
+fn run_browser_import(
+    kind: ImportKind,
+    file: Option<&std::path::Path>,
+    passphrase: &str,
+) -> Result<CompletedImport, String> {
+    let imported = if let Some(path) = file {
+        match kind {
+            ImportKind::Passwords => VaultData {
+                credentials: importer::parse_passwords_csv(&importer::read_export(path)?)?,
+                ..Default::default()
+            },
+            ImportKind::Bookmarks => {
+                let content = importer::read_export(path)?;
+                let bookmarks = if content.trim_start().starts_with('{')
+                    || path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+                {
+                    importer::parse_chromium_bookmarks_json(&content)?
+                } else {
+                    importer::parse_bookmarks_html(&content)
+                };
+                VaultData { bookmarks, ..Default::default() }
+            }
+            ImportKind::SafariZip => importer::read_safari_export(path)?,
+            ImportKind::Backup => {
+                let content = importer::read_export(path)?;
+                let blob: EncryptedBlob = serde_json::from_str(&content)
+                    .map_err(|_| "Invalid encrypted Sen backup".to_string())?;
+                vault::decrypt_vault(&blob, passphrase)?
+            }
+            ImportKind::LocalBookmarks => return Err("Unexpected file for auto-import".into()),
+        }
+    } else {
+        let sources = importer::detect_local_chromium_bookmarks();
+        if sources.is_empty() {
+            return Err("No Chrome, Edge or Brave bookmark profiles were found".into());
+        }
+        let mut bookmarks = Vec::new();
+        let mut files_read = 0;
+        for (_, path) in sources {
+            if let Ok(items) = importer::read_export(&path)
+                .and_then(|text| importer::parse_chromium_bookmarks_json(&text))
+            {
+                files_read += 1;
+                bookmarks.extend(items);
+            }
+        }
+        if files_read == 0 {
+            return Err("Could not read bookmarks from the detected profiles".into());
+        }
+        VaultData { bookmarks, ..Default::default() }
+    };
+    if imported.credentials.is_empty() && imported.bookmarks.is_empty() && imported.settings.is_none() {
+        return Err(match kind {
+            ImportKind::Passwords => "No passwords with a URL were found in the CSV",
+            ImportKind::Bookmarks | ImportKind::LocalBookmarks => "No HTTP or HTTPS bookmarks were found",
+            ImportKind::SafariZip => "No supported bookmarks or passwords were found in the Safari export",
+            ImportKind::Backup => "The backup is empty",
+        }.into());
+    }
+    let settings = imported.settings.clone();
+    let (vault, (passwords, bookmarks)) = VaultData::merge_encrypted(passphrase, imported)?;
+    Ok(CompletedImport {
+        vault,
+        settings,
+        message: if passwords == 0 && bookmarks == 0 && !matches!(kind, ImportKind::Backup) {
+            "The selected items are already in your vault".to_string()
+        } else {
+            format!("Imported {passwords} passwords and {bookmarks} bookmarks")
+        },
+    })
+}
+
+fn pull_remote_vault(account: &SyncAccount, passphrase: &str) -> Result<(i64, Option<VaultData>), String> {
+    let (version, blob) = sync::pull_sync_blob(account)?;
+    let data = blob.as_ref().map(|blob| vault::decrypt_vault(blob, passphrase)).transpose()?;
+    Ok((version, data))
 }
 
 fn apply_theme_to_tabs(state: &BrowserState) {
@@ -910,6 +1195,9 @@ fn apply_theme_to_tabs(state: &BrowserState) {
     for tab in state.tabs.values() {
         if tab.url == NEWTAB_URL || tab.url == SETTINGS_URL {
             if let Some(wk) = &tab.wk {
+                if let Some(cover) = &wk.loading_cover {
+                    cover.set_theme(state.dark_mode);
+                }
                 eval_js(wk.page, js);
             }
         }
@@ -934,20 +1222,14 @@ fn main() {
     let window = WindowBuilder::new()
         .with_title("Sen Browser")
         .with_window_icon(build_lotus_window_icon())
-        .with_visible(true)
+        .with_decorations(false)
+        .with_undecorated_shadow(true)
+        .with_theme(Some(if loaded_settings.dark_mode { Theme::Dark } else { Theme::Light }))
+        .with_visible(false)
         .with_inner_size(LogicalSize::new(1240.0, 800.0))
         .with_min_inner_size(LogicalSize::new(640.0, 480.0))
         .build(&event_loop)
         .expect("Failed to create window");
-    window.set_visible(true);
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::ShowWindow(
-            window.hwnd() as HWND,
-            windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL,
-        );
-    }
-    window.set_focus();
-
     let shared_ctx = unsafe { (api().wk_context_create)() };
 
     let chrome = create_webkit_view(
@@ -955,14 +1237,18 @@ fn main() {
         shared_ctx,
         chrome_bounds(&window),
         None,
-        false,
+        ViewRole::Chrome,
         loaded_settings.background_cpu_limit,
     );
-    load_html(chrome.page, CHROME_HTML);
+    load_html(&chrome, CHROME_HTML);
 
     let mut state = BrowserState::new(shared_ctx, adblock_flag, loaded_settings);
     create_tab(&window, &mut state, None);
     apply_theme_to_tabs(&state);
+    layout_views(&window, &chrome, &mut state);
+    window.set_visible(true);
+    window.set_focus();
+    focus_active_tab(&state);
 
     let mut last_ram_check = Instant::now();
 
@@ -989,19 +1275,71 @@ fn main() {
                 ..
             } => {
                 layout_views(&window, &chrome, &mut state);
+                let maximized = window.is_maximized();
+                if maximized != state.window_maximized {
+                    state.window_maximized = maximized;
+                    state.sync_ui(&chrome);
+                }
             }
             Event::UserEvent(user_event) => match user_event {
-                UserEvent::Ipc(raw) => {
-                    if let Ok(msg) = serde_json::from_str::<IpcMessage>(&raw) {
+                UserEvent::Ipc { view_id, message, page_url } => {
+                    if let Some((role, tab_id)) = state.ipc_source(&chrome, view_id) {
+                        if role == ViewRole::Palette && !matches!(&message, IpcMessage::PaletteReady) {
+                            state.palette_view = None;
+                            focus_active_tab(&state);
+                        }
+                        let msg = match message {
+                            IpcMessage::Shortcut { key } => match key.as_str() {
+                                "t" => IpcMessage::NewTab,
+                                "w" => IpcMessage::CloseActiveTab,
+                                "r" => IpcMessage::Reload,
+                                "sleep_tab" => IpcMessage::SleepInactive,
+                                "toggle_split" => IpcMessage::ToggleSplit,
+                                "toggle_compact" => IpcMessage::ToggleCompact,
+                                "k" => IpcMessage::TogglePalette,
+                                "ArrowLeft" => IpcMessage::Back,
+                                "ArrowRight" => IpcMessage::Forward,
+                                _ => IpcMessage::Shortcut { key },
+                            },
+                            other => other,
+                        };
+                        let previous_theme = state.dark_mode;
                         match msg {
                             IpcMessage::UiReady => {}
-                            IpcMessage::Navigate { url } => navigate_active(&window, &mut state, &url),
+                            IpcMessage::ContentReady => {
+                                if let Some(cover) = tab_id.and_then(|id| state.tabs.get_mut(&id))
+                                    .and_then(|tab| tab.wk.as_mut())
+                                    .and_then(|view| view.loading_cover.take())
+                                {
+                                    cover.reveal();
+                                }
+                            }
+                            IpcMessage::WindowDrag => {
+                                use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+                                if unsafe { GetAsyncKeyState(VK_LBUTTON.into()) } < 0 {
+                                    let _ = window.drag_window();
+                                }
+                            }
+                            IpcMessage::WindowMinimize => window.set_minimized(true),
+                            IpcMessage::WindowToggleMaximize => window.set_maximized(!window.is_maximized()),
+                            IpcMessage::WindowClose => {
+                                *control_flow = ControlFlow::Exit;
+                                return;
+                            }
+                            IpcMessage::Navigate { url } => {
+                                if let Some(id) = tab_id {
+                                    switch_tab(&window, &mut state, id);
+                                }
+                                navigate_active(&window, &mut state, &url);
+                                layout_views(&window, &chrome, &mut state);
+                            }
                             IpcMessage::NewTab => {
                                 create_tab(&window, &mut state, None);
                                 apply_theme_to_tabs(&state);
                                 layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::OpenNewTab { url } => {
+                                if !web_url(&url) { return; }
                                 create_tab(&window, &mut state, Some(&url));
                                 apply_theme_to_tabs(&state);
                                 layout_views(&window, &chrome, &mut state);
@@ -1020,17 +1358,10 @@ fn main() {
                                 layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::SwitchWorkspace { name } => {
-                                if state.active_workspace != name {
+                                if state.active_workspace != name && state.workspaces.contains(&name) {
                                     state.active_workspace = name.clone();
                                     state.split_tab_id = None;
-                                    // Auto-hibernate tabs in other workspaces to save RAM
-                                    for tab in state.tabs.values_mut() {
-                                        if tab.workspace != name && tab.url != NEWTAB_URL && !tab.sleeping {
-                                            tab.wk = None;
-                                            tab.sleeping = true;
-                                            tab.loading = false;
-                                        }
-                                    }
+                                    hibernate_other_workspaces(&mut state);
                                     let target = state
                                         .order
                                         .iter()
@@ -1070,23 +1401,18 @@ fn main() {
                                 sleep_inactive_tabs(&mut state, true);
                             }
                             IpcMessage::ToggleAdblock => {
-                                let next = !state.is_adblock_enabled();
-                                state.adblock_enabled.store(next, Ordering::Relaxed);
-                                state.settings.adblock_enabled = next;
-                                state.settings.save();
-                                let js = format!("window.__senAdblockEnabled = {next};");
-                                for tab in state.tabs.values() {
-                                    if let Some(wk) = &tab.wk {
-                                        eval_js(wk.page, &js);
-                                    }
+                                let mut config = state.settings.clone();
+                                config.adblock_enabled = !state.is_adblock_enabled();
+                                if let Err(error) = apply_settings(&mut state, config) {
+                                    report_sync_result(&state, Err(error));
                                 }
-                                sync_settings_tabs(&state);
                             }
                             IpcMessage::ToggleTheme => {
-                                state.dark_mode = !state.dark_mode;
-                                state.settings.dark_mode = state.dark_mode;
-                                state.settings.save();
-                                apply_theme_to_tabs(&state);
+                                let mut config = state.settings.clone();
+                                config.dark_mode = !state.dark_mode;
+                                if let Err(error) = apply_settings(&mut state, config) {
+                                    report_sync_result(&state, Err(error));
+                                }
                             }
                             IpcMessage::ToggleSplit => {
                                 if state.split_tab_id.is_some() {
@@ -1096,14 +1422,13 @@ fn main() {
                                         .order
                                         .iter()
                                         .copied()
-                                        .find(|&id| id != state.active_id);
+                                        .find(|id| *id != state.active_id && state.tabs[id].workspace == state.active_workspace);
                                     if let Some(oid) = other {
                                         if let Some(t) = state.tabs.get_mut(&oid) {
                                             if t.sleeping || t.wk.is_none() {
                                                 t.wk = Some(spawn_tab_webview(
                                                     &window,
                                                     state.shared_ctx,
-                                                    oid,
                                                     &t.url,
                                                     state.settings.background_cpu_limit,
                                                     state.dark_mode,
@@ -1131,92 +1456,66 @@ fn main() {
                                 state.palette_view = None;
                             }
                             IpcMessage::PaletteReady => send_palette_data(&state),
-                            IpcMessage::OpenGlance { url } => open_glance(&window, &mut state, &url),
+                            IpcMessage::OpenGlance { url } => {
+                                if web_url(&url) { open_glance(&window, &mut state, &url); }
+                            }
                             IpcMessage::CloseOverlays => {
+                                let had_overlay = state.glance_view.is_some() || state.palette_view.is_some();
                                 state.glance_view = None;
-                                state.palette_view = None;
+                                if role != ViewRole::Glance {
+                                    state.palette_view = None;
+                                }
+                                if had_overlay && state.palette_view.is_none() {
+                                    focus_active_tab(&state);
+                                }
                             }
                             IpcMessage::OpenSettings => {
                                 open_or_focus_settings(&window, &mut state);
                                 apply_theme_to_tabs(&state);
+                                layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::RequestSettings => {
-                                if let Ok(json) = serde_json::to_string(&state.settings) {
-                                    for tab in state.tabs.values() {
-                                        if tab.url == SETTINGS_URL {
-                                            if let Some(wk) = &tab.wk {
-                                                eval_js(wk.page, &format!("window.__loadSettings({json});"));
-                                            }
-                                        }
-                                    }
-                                }
+                                sync_settings_tabs(&state);
                                 send_sync_status(&state, None, false);
                             }
                             IpcMessage::SaveSettings { settings: new_cfg } => {
-                                state.dark_mode = new_cfg.dark_mode;
-                                state.adblock_enabled.store(new_cfg.adblock_enabled, Ordering::Relaxed);
-                                state.ram_manager.idle_timeout =
-                                    std::time::Duration::from_secs(new_cfg.sleep_timeout_secs);
-                                let js_ad = format!("window.__senAdblockEnabled = {};", new_cfg.adblock_enabled);
-                                for tab in state.tabs.values() {
-                                    if let Some(wk) = &tab.wk {
-                                        eval_js(wk.page, &js_ad);
-                                    }
+                                if let Err(error) = apply_settings(&mut state, new_cfg) {
+                                    report_sync_result(&state, Err(error));
+                                    sync_settings_tabs(&state);
                                 }
-                                state.settings = new_cfg;
-                                state.settings.save();
-                                apply_theme_to_tabs(&state);
                             }
-                            IpcMessage::AutoImportBookmarks { passphrase } => {
-                                let sources = importer::detect_local_chromium_bookmarks();
-                                let mut total_bm = 0usize;
-                                let mut names = Vec::new();
-                                for (name, path) in sources {
-                                    if let Ok(raw) = std::fs::read_to_string(&path) {
-                                        let bms = importer::parse_chromium_bookmarks_json(&raw);
-                                        let (_, added) = state.vault.merge(VaultData {
-                                            bookmarks: bms,
-                                            ..Default::default()
-                                        });
-                                        total_bm += added;
-                                        names.push(name);
-                                    }
+                            IpcMessage::ImportBrowserData { kind, passphrase } => {
+                                if state.import_pending {
+                                    report_import(&state, Err("An import is already running".into()));
+                                    return;
                                 }
-                                if !passphrase.is_empty() {
-                                    let _ = state.vault.save_encrypted(&passphrase);
+                                if passphrase.is_empty() {
+                                    report_import(&state, Err("Enter your vault passphrase before importing".into()));
+                                    return;
                                 }
-                                let msg = if names.is_empty() {
-                                    "No Chrome/Edge/Brave bookmarks found".to_string()
-                                } else {
-                                    format!("Imported {total_bm} bookmarks from {}", names.join(", "))
+                                let file = match kind.filter() {
+                                    Some(filter) => match file_dialog::open_file(window.hwnd() as HWND, filter) {
+                                        Ok(Some(path)) => Some(path),
+                                        Ok(None) => return,
+                                        Err(error) => {
+                                            report_import(&state, Err(error));
+                                            return;
+                                        }
+                                    },
+                                    None => None,
                                 };
-                                send_sync_status(&state, Some(msg), names.is_empty());
-                            }
-                            IpcMessage::ImportPasswordsCsv { csv, passphrase } => {
-                                let creds = importer::parse_passwords_csv(&csv);
-                                let (added, _) = state.vault.merge(VaultData {
-                                    credentials: creds,
-                                    ..Default::default()
+                                state.import_pending = true;
+                                report_import(&state, Ok("Importing and encrypting locally…".into()));
+                                let started = std::thread::Builder::new().name("sen-import".into()).spawn(move || {
+                                    let result = run_browser_import(kind, file.as_deref(), &passphrase);
+                                    if let Some(proxy) = EVENT_PROXY.get() {
+                                        let _ = proxy.send_event(UserEvent::ImportFinished(result));
+                                    }
                                 });
-                                if !passphrase.is_empty() {
-                                    let _ = state.vault.save_encrypted(&passphrase);
+                                if let Err(error) = started {
+                                    state.import_pending = false;
+                                    report_import(&state, Err(format!("Cannot start import: {error}")));
                                 }
-                                send_sync_status(&state, Some(format!("Imported {added} passwords")), false);
-                            }
-                            IpcMessage::ImportBookmarksFile { content, passphrase } => {
-                                let bms = if content.trim_start().starts_with('{') {
-                                    importer::parse_chromium_bookmarks_json(&content)
-                                } else {
-                                    importer::parse_bookmarks_html(&content)
-                                };
-                                let (_, added) = state.vault.merge(VaultData {
-                                    bookmarks: bms,
-                                    ..Default::default()
-                                });
-                                if !passphrase.is_empty() {
-                                    let _ = state.vault.save_encrypted(&passphrase);
-                                }
-                                send_sync_status(&state, Some(format!("Imported {added} bookmarks")), false);
                             }
                             IpcMessage::SyncRegister { server_url, email, password } => {
                                 match sync::register_account(&server_url, &email, &password) {
@@ -1242,178 +1541,143 @@ fn main() {
                                 send_sync_status(&state, Some("Signed out".to_string()), false);
                             }
                             IpcMessage::SyncPush { passphrase } => {
-                                match &state.account {
-                                    None => send_sync_status(&state, Some("Sign in first".to_string()), true),
-                                    Some(acct) => {
-                                        let mut data = state.vault.clone();
-                                        data.settings = Some(state.settings.clone());
-                                        match vault::encrypt_vault(&data, &passphrase)
-                                            .and_then(|blob| sync::push_sync_blob(acct, &blob))
-                                        {
-                                            Ok(()) => {
-                                                let _ = state.vault.save_encrypted(&passphrase);
-                                                send_sync_status(&state, Some("Encrypted sync pushed to server".to_string()), false);
-                                            }
-                                            Err(e) => send_sync_status(&state, Some(e), true),
+                                let result = (|| {
+                                    let account = state.account.clone().ok_or("Sign in first".to_string())?;
+                                    // Check the local vault before contacting the server.
+                                    let local = VaultData::open(&passphrase)?;
+                                    let (version, remote) = pull_remote_vault(&account, &passphrase)?;
+                                    let remote_settings = remote.as_ref().and_then(|data| data.settings.clone());
+                                    let preserve_settings = remote_settings.as_ref().is_some_and(|remote| {
+                                        remote != &state.settings && account.settings_version != Some(version)
+                                    });
+                                    let mut data = match remote {
+                                        Some(remote) => state.merge_vault(&passphrase, remote)?.0,
+                                        None => {
+                                            state.remember_vault(&local);
+                                            local
                                         }
+                                    };
+                                    data.settings = if preserve_settings { remote_settings } else { Some(state.settings.clone()) };
+                                    let blob = vault::encrypt_vault(&data, &passphrase)?;
+                                    sync::push_sync_blob(&account, &blob, version)?;
+                                    if preserve_settings {
+                                        return Ok("Vault synced. Newer server settings were kept; pull before publishing local settings.".to_string());
                                     }
-                                }
+                                    if let Some(account) = &mut state.account {
+                                        account.settings_version = version.checked_add(1);
+                                        account.save();
+                                    }
+                                    Ok("Encrypted sync pushed to server".to_string())
+                                })();
+                                report_sync_result(&state, result);
                             }
                             IpcMessage::SyncPull { passphrase } => {
-                                match &state.account {
-                                    None => send_sync_status(&state, Some("Sign in first".to_string()), true),
-                                    Some(acct) => match sync::pull_sync_blob(acct)
-                                        .and_then(|blob| vault::decrypt_vault(&blob, &passphrase))
-                                    {
-                                        Ok(pulled) => {
-                                            if let Some(cfg) = pulled.settings.clone() {
-                                                state.dark_mode = cfg.dark_mode;
-                                                state.adblock_enabled.store(cfg.adblock_enabled, Ordering::Relaxed);
-                                                state.settings = cfg;
-                                                state.settings.save();
-                                                apply_theme_to_tabs(&state);
-                                            }
-                                            let (c, b) = state.vault.merge(pulled);
-                                            let _ = state.vault.save_encrypted(&passphrase);
-                                            send_sync_status(&state, Some(format!("Pulled {c} passwords, {b} bookmarks")), false);
-                                        }
-                                        Err(e) => send_sync_status(&state, Some(e), true),
-                                    },
-                                }
+                                let result = (|| {
+                                    let account = state.account.as_ref().ok_or("Sign in first".to_string())?;
+                                    let (version, pulled) = pull_remote_vault(account, &passphrase)?;
+                                    let pulled = pulled.ok_or("No sync data yet".to_string())?;
+                                    let config = pulled.settings.clone();
+                                    let (_, (c, b)) = state.merge_vault(&passphrase, pulled)?;
+                                    if let Some(config) = config {
+                                        apply_settings(&mut state, config)?;
+                                    }
+                                    if let Some(account) = &mut state.account {
+                                        account.settings_version = Some(version);
+                                        account.save();
+                                    }
+                                    Ok(format!("Pulled {c} passwords, {b} bookmarks"))
+                                })();
+                                report_sync_result(&state, result);
                             }
                             IpcMessage::ExportSyncFile { passphrase } => {
-                                let mut data = state.vault.clone();
-                                data.settings = Some(state.settings.clone());
-                                match vault::encrypt_vault(&data, &passphrase) {
-                                    Ok(blob) => {
-                                        let out_path = VaultData::vault_path()
-                                            .parent()
-                                            .unwrap_or_else(|| std::path::Path::new("."))
-                                            .join("backup.sen-sync");
-                                        match serde_json::to_string_pretty(&blob)
-                                            .ok()
-                                            .and_then(|s| std::fs::write(&out_path, s).ok())
-                                        {
-                                            Some(()) => send_sync_status(&state, Some(format!("Exported to {}", out_path.display())), false),
-                                            None => send_sync_status(&state, Some("Failed to write .sen-sync file".to_string()), true),
-                                        }
-                                    }
-                                    Err(e) => send_sync_status(&state, Some(e), true),
+                                let result = (|| {
+                                    let mut data = VaultData::open(&passphrase)?;
+                                    state.remember_vault(&data);
+                                    let Some(path) = file_dialog::save_backup(window.hwnd() as HWND)? else {
+                                        return Ok(None);
+                                    };
+                                    data.settings = Some(state.settings.clone());
+                                    let blob = vault::encrypt_vault(&data, &passphrase)?;
+                                    vault::write_encrypted_file(&path, &blob)?;
+                                    Ok(Some(format!("Exported to {}", path.display())))
+                                })();
+                                match result {
+                                    Ok(Some(message)) => report_sync_result(&state, Ok(message)),
+                                    Ok(None) => {}
+                                    Err(error) => report_sync_result(&state, Err(error)),
                                 }
                             }
-                            IpcMessage::ImportSyncFile { content, passphrase } => {
-                                match serde_json::from_str::<EncryptedBlob>(&content)
-                                    .map_err(|e| e.to_string())
-                                    .and_then(|blob| vault::decrypt_vault(&blob, &passphrase))
-                                {
-                                    Ok(imported) => {
-                                        let (c, b) = state.vault.merge(imported);
-                                        let _ = state.vault.save_encrypted(&passphrase);
-                                        send_sync_status(&state, Some(format!("Imported {c} passwords, {b} bookmarks")), false);
-                                    }
-                                    Err(e) => send_sync_status(&state, Some(e), true),
-                                }
-                            }
-                            IpcMessage::RequestVaultView => {
-                                if let Ok(json) = serde_json::to_string(&state.vault) {
-                                    let js = format!("window.__renderVaultItems && window.__renderVaultItems({json});");
-                                    for tab in state.tabs.values() {
-                                        if tab.url == SETTINGS_URL {
-                                            if let Some(wk) = &tab.wk {
-                                                eval_js(wk.page, &js);
+                            IpcMessage::RequestVaultView { passphrase } => {
+                                match VaultData::open(&passphrase) {
+                                    Ok(data) => {
+                                        state.remember_vault(&data);
+                                        if let Some(view) = tab_id.and_then(|id| state.tabs.get(&id)).and_then(|tab| tab.wk.as_ref()) {
+                                            if let Ok(json) = serde_json::to_string(&data) {
+                                                eval_js(view.page, &format!("window.__renderVaultItems({json});"));
                                             }
                                         }
+                                        send_sync_status(&state, None, false);
                                     }
+                                    Err(error) => report_sync_result(&state, Err(error)),
                                 }
                             }
-                            IpcMessage::PageMeta {
-                                tab_id,
-                                url,
-                                title,
-                                favicon,
-                                loading,
-                            } => {
-                                if let Some(tab) = state.tabs.get_mut(&tab_id) {
-                                    tab.url = url;
-                                    if !title.is_empty() {
-                                        tab.title = title;
+                            IpcMessage::PageMeta { title, favicon, loading } => {
+                                if let Some(tab) = tab_id.and_then(|id| state.tabs.get_mut(&id)) {
+                                    if web_url(&page_url) || page_url.starts_with("file://") {
+                                        tab.url = page_url;
+                                        if !title.is_empty() {
+                                            tab.title = title;
+                                        }
+                                        tab.favicon = if web_url(&favicon) { favicon } else { String::new() };
+                                        tab.loading = loading;
                                     }
-                                    if !favicon.is_empty() {
-                                        tab.favicon = favicon;
-                                    }
-                                    tab.loading = loading;
                                 }
                             }
                             IpcMessage::AdBlocked => {
                                 state.blocked_count += 1;
                             }
                             IpcMessage::Shortcut { key } => match key.as_str() {
-                                "t" => {
-                                    create_tab(&window, &mut state, None);
-                                    apply_theme_to_tabs(&state);
-                                }
-                                "w" => {
-                                    let id = state.active_id;
-                                    close_tab(&window, &mut state, id);
-                                }
                                 "l" => {
                                     focus_hwnd(chrome.hwnd);
                                     eval_js(chrome.page, "window.__focusUrlBar();");
                                 }
-                                "r" => {
-                                    if let Some(tab) = state.tabs.get(&state.active_id) {
-                                        if let Some(wk) = &tab.wk {
-                                            unsafe { (api().wk_page_reload)(wk.page) };
-                                        }
-                                    }
-                                }
-                                "sleep_tab" => sleep_inactive_tabs(&mut state, true),
-                                "toggle_split" => {
-                                    let _ = proxy.send_event(UserEvent::Ipc(
-                                        r#"{"type":"toggle_split"}"#.to_string(),
-                                    ));
-                                }
-                                "toggle_compact" => {
-                                    let _ = proxy.send_event(UserEvent::Ipc(
-                                        r#"{"type":"toggle_compact"}"#.to_string(),
-                                    ));
-                                }
-                                "k" => {
-                                    let _ = proxy.send_event(UserEvent::Ipc(
-                                        r#"{"type":"toggle_palette"}"#.to_string(),
-                                    ));
-                                }
-                                "ArrowLeft" => {
-                                    if let Some(tab) = state.tabs.get(&state.active_id) {
-                                        if let Some(wk) = &tab.wk {
-                                            unsafe { (api().wk_page_go_back)(wk.page) };
-                                        }
-                                    }
-                                }
-                                "ArrowRight" => {
-                                    if let Some(tab) = state.tabs.get(&state.active_id) {
-                                        if let Some(wk) = &tab.wk {
-                                            unsafe { (api().wk_page_go_forward)(wk.page) };
-                                        }
-                                    }
+                                "," => {
+                                    open_or_focus_settings(&window, &mut state);
+                                    layout_views(&window, &chrome, &mut state);
                                 }
                                 "next_tab" => {
-                                    if state.order.len() > 1 {
-                                        if let Some(idx) = state
-                                            .order
-                                            .iter()
-                                            .position(|&id| id == state.active_id)
-                                        {
-                                            let next = state.order[(idx + 1) % state.order.len()];
-                                            switch_tab(&window, &mut state, next);
-                                        }
+                                    let mut tabs = state.order.iter().copied()
+                                        .filter(|id| state.tabs[id].workspace == state.active_workspace);
+                                    let first = tabs.clone().next();
+                                    let next = tabs.find(|&id| id == state.active_id)
+                                        .and_then(|_| tabs.next()).or(first);
+                                    if let Some(next) = next {
+                                        switch_tab(&window, &mut state, next);
+                                        layout_views(&window, &chrome, &mut state);
                                     }
                                 }
                                 _ => {}
                             },
                         }
+                        if state.dark_mode != previous_theme {
+                            window.set_theme(Some(if state.dark_mode { Theme::Dark } else { Theme::Light }));
+                        }
                         state.sync_ui(&chrome);
                     }
+                }
+                UserEvent::ImportFinished(result) => {
+                    state.import_pending = false;
+                    let result = result.and_then(|imported| {
+                        state.remember_vault(&imported.vault);
+                        if let Some(config) = imported.settings {
+                            apply_settings(&mut state, config)
+                                .map_err(|error| format!("Vault saved. {error}"))?;
+                            window.set_theme(Some(if state.dark_mode { Theme::Dark } else { Theme::Light }));
+                        }
+                        Ok(imported.message)
+                    });
+                    report_import(&state, result);
+                    state.sync_ui(&chrome);
                 }
                 UserEvent::AdBlocked => {
                     state.blocked_count += 1;
@@ -1448,5 +1712,26 @@ mod tests {
         assert!(adblock::is_blocked_url("https://doubleclick.net/pixel"));
         assert!(!adblock::is_blocked_url("https://github.com/webkit/webkit"));
         assert!(!adblock::is_blocked_url("not-a-url"));
+    }
+
+    #[test]
+    fn ipc_roles_keep_vault_and_sync_out_of_web_content() {
+        let vault = IpcMessage::RequestVaultView { passphrase: String::new() };
+        let push = IpcMessage::SyncPush { passphrase: String::new() };
+        for role in [ViewRole::Web, ViewRole::Glance, ViewRole::NewTab, ViewRole::Chrome, ViewRole::Palette] {
+            assert!(!role.allows(&vault, true));
+            assert!(!role.allows(&push, true));
+        }
+        assert!(ViewRole::Settings.allows(&vault, false));
+        assert!(ViewRole::Settings.allows(&push, false));
+        let preview = IpcMessage::OpenGlance { url: "https://example.com".into() };
+        assert!(!ViewRole::Web.allows(&preview, false));
+        assert!(ViewRole::Web.allows(&preview, true));
+        assert!(!ViewRole::Web.allows(&IpcMessage::PaletteReady, true));
+        assert!(ViewRole::Chrome.allows(&IpcMessage::WindowClose, false));
+        assert!(!ViewRole::Web.allows(&IpcMessage::WindowClose, true));
+        assert!(ViewRole::Glance.allows(&IpcMessage::CloseOverlays, false));
+        assert!(!web_url(SETTINGS_URL));
+        assert!(!web_url("file:///vault.sen"));
     }
 }

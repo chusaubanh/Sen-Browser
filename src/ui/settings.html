@@ -34,6 +34,8 @@
       padding: 0;
     }
 
+    html { background-color: var(--bg); }
+
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
       background: var(--bg);
@@ -123,6 +125,17 @@
       margin-top: 2px;
     }
 
+    .import-section {
+      overflow: hidden;
+    }
+
+    .import-status {
+      display: inline-block;
+      max-width: 100%;
+      vertical-align: top;
+      overflow-wrap: anywhere;
+    }
+
     select,
     input[type="text"] {
       background: var(--input-bg);
@@ -210,6 +223,9 @@
       padding-top: 8px;
       display: none;
     }
+    .vault-list:not(:empty) {
+      animation: fadeUp 0.16s ease-out;
+    }
     .vault-item {
       display: flex;
       align-items: center;
@@ -288,6 +304,9 @@
     .saved-toast.show {
       opacity: 1;
       transform: translateY(0);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important; }
     }
   </style>
 </head>
@@ -386,8 +405,16 @@
       </div>
     </div>
 
-    <div class="section">
+    <div class="section import-section">
       <div class="section-title">Import from Other Browsers</div>
+      <span class="desc import-status" id="importStatus" role="status">Enter your vault passphrase below before importing.</span>
+      <div class="row">
+        <div>
+          <div class="label">Import Safari Export (ZIP)</div>
+          <div class="desc">Import bookmarks and passwords from Safari’s browsing data export.</div>
+        </div>
+        <button class="btn" id="importSafariBtn">Choose ZIP…</button>
+      </div>
       <div class="row">
         <div>
           <div class="label">Auto-Import Bookmarks (Chrome / Edge / Brave)</div>
@@ -401,7 +428,6 @@
           <div class="desc">Standard CSV exported from Chrome, Edge, Firefox, or Safari</div>
         </div>
         <div class="btn-group">
-          <input type="file" id="csvFile" accept=".csv" style="display:none" />
           <button class="btn" id="importCsvBtn">Choose CSV…</button>
         </div>
       </div>
@@ -411,7 +437,6 @@
           <div class="desc">Bookmarks HTML export or Chromium JSON file</div>
         </div>
         <div class="btn-group">
-          <input type="file" id="bmFile" accept=".html,.htm,.json" style="display:none" />
           <button class="btn" id="importBmBtn">Choose File…</button>
         </div>
       </div>
@@ -448,9 +473,9 @@
         <div class="row">
           <div>
             <div class="label">Sync Server URL</div>
-            <div class="desc">Leave blank for Local Account, or enter your Sync Server URL</div>
+            <div class="desc">Use the same server on every device. Leave blank to use a Local Account on this PC.</div>
           </div>
-          <input type="text" id="sync_server" placeholder="http://127.0.0.1:8787 (optional)" />
+          <input type="url" id="sync_server" placeholder="https://your-sync-server" />
         </div>
         <div class="row">
           <div>
@@ -476,11 +501,10 @@
       <div class="row">
         <div>
           <div class="label">Offline Encrypted Sync File (.sen-sync)</div>
-          <div class="desc">Export or import encrypted bundle via OneDrive / Drive / USB</div>
+          <div class="desc">Keep a copy to restore after reinstalling or on another device. Use the same vault passphrase.</div>
         </div>
         <div class="btn-group">
           <button class="btn" id="exportSyncBtn">Export .sen-sync</button>
-          <input type="file" id="syncFile" accept=".sen-sync,.json" style="display:none" />
           <button class="btn" id="importSyncBtn">Import .sen-sync</button>
         </div>
       </div>
@@ -510,7 +534,7 @@
           __senIpcFrame.style.display = 'none';
           document.body.appendChild(__senIpcFrame);
         }
-        __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify(msg));
+        __senIpcFrame.src = 'https://sen-ipc.local/?token=__SEN_IPC_TOKEN__&msg=' + encodeURIComponent(JSON.stringify(msg));
       } catch { }
     };
 
@@ -543,7 +567,15 @@
       fields.home_url.value = cfg.home_url || 'sen://newtab';
     };
 
+    let syncServerInitialized = false;
+    const syncServerInput = document.getElementById('sync_server');
     window.__updateSyncStatus = (info) => {
+      if (!syncServerInitialized) {
+        if (!syncServerInput.value && info.default_server_url) {
+          syncServerInput.value = info.default_server_url;
+        }
+        syncServerInitialized = true;
+      }
       const vs = document.getElementById('vaultSummary');
       if (vs && info.cred_count !== undefined) {
         vs.textContent = `${info.cred_count} passwords · ${info.bm_count} bookmarks`;
@@ -554,9 +586,12 @@
       if (signedIn) {
         document.getElementById('profileAvatar').textContent = info.account_email[0].toUpperCase();
         document.getElementById('profileEmail').textContent = info.account_email;
-        const srv = info.server_url === 'local' ? 'Local Account' : info.server_url;
+        const local = info.server_url === 'local';
+        const srv = local ? 'Local account · Use .sen-sync backups to transfer data' : info.server_url;
         const dev = info.device_name || 'This PC';
         document.getElementById('profileMeta').textContent = `${dev} · ${srv}`;
+        document.getElementById('profilePushBtn').hidden = local;
+        document.getElementById('profilePullBtn').hidden = local;
       } else {
         const acc = document.getElementById('accountStatus');
         if (acc) acc.textContent = 'Not signed in';
@@ -583,13 +618,22 @@
         const row = document.createElement('div');
         row.className = 'vault-item';
         const left = document.createElement('div');
-        left.innerHTML = `<strong>${c.name}</strong> <span class="desc">(${c.username})</span>`;
+        const name = document.createElement('strong');
+        name.textContent = c.name;
+        const username = document.createElement('span');
+        username.className = 'desc';
+        username.textContent = ` (${c.username})`;
+        left.append(name, username);
         const btn = document.createElement('button');
         btn.className = 'btn';
         btn.textContent = 'Copy Pass';
-        btn.onclick = () => {
-          navigator.clipboard?.writeText(c.password);
-          btn.textContent = 'Copied';
+        btn.onclick = async () => {
+          try {
+            await navigator.clipboard.writeText(c.password);
+            btn.textContent = 'Copied';
+          } catch {
+            btn.textContent = 'Copy failed';
+          }
           setTimeout(() => btn.textContent = 'Copy Pass', 1200);
         };
         row.append(left, btn);
@@ -616,35 +660,34 @@
     document.getElementById('toggleVaultBtn').onclick = () => {
       const list = document.getElementById('vaultList');
       const open = list.style.display === 'block';
+      list.replaceChildren();
       list.style.display = open ? 'none' : 'block';
-      if (!open) send({ type: 'request_vault_view' });
+      if (!open) send({ type: 'request_vault_view', passphrase: getPassphrase() });
     };
 
     const getPassphrase = () => document.getElementById('vault_passphrase').value;
 
-    document.getElementById('autoImportBtn').onclick = () => {
-      send({ type: 'auto_import_bookmarks', passphrase: getPassphrase() });
+    const importStatus = document.getElementById('importStatus');
+    window.__setImportStatus = (message, failed) => {
+      importStatus.textContent = message;
+      importStatus.style.color = failed ? '#ff453a' : '';
+      toast.textContent = message;
+      showSaved();
+    };
+    const beginImport = (kind) => {
+      const passphrase = getPassphrase();
+      if (!passphrase) {
+        importStatus.textContent = 'Enter your vault passphrase before importing.';
+        document.getElementById('vault_passphrase').focus();
+        return;
+      }
+      send({ type: 'import_browser_data', kind, passphrase });
     };
 
-    document.getElementById('importCsvBtn').onclick = () => document.getElementById('csvFile').click();
-    document.getElementById('csvFile').onchange = (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const r = new FileReader();
-      r.onload = () => send({ type: 'import_passwords_csv', csv: String(r.result || ''), passphrase: getPassphrase() });
-      r.readAsText(file);
-      e.target.value = '';
-    };
-
-    document.getElementById('importBmBtn').onclick = () => document.getElementById('bmFile').click();
-    document.getElementById('bmFile').onchange = (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const r = new FileReader();
-      r.onload = () => send({ type: 'import_bookmarks_file', content: String(r.result || ''), passphrase: getPassphrase() });
-      r.readAsText(file);
-      e.target.value = '';
-    };
+    document.getElementById('autoImportBtn').onclick = () => beginImport('local_bookmarks');
+    document.getElementById('importCsvBtn').onclick = () => beginImport('passwords');
+    document.getElementById('importBmBtn').onclick = () => beginImport('bookmarks');
+    document.getElementById('importSafariBtn').onclick = () => beginImport('safari_zip');
 
     document.getElementById('registerBtn').onclick = () => send({
       type: 'sync_register',
@@ -663,15 +706,7 @@
     document.getElementById('profilePullBtn').onclick = () => send({ type: 'sync_pull', passphrase: getPassphrase() });
 
     document.getElementById('exportSyncBtn').onclick = () => send({ type: 'export_sync_file', passphrase: getPassphrase() });
-    document.getElementById('importSyncBtn').onclick = () => document.getElementById('syncFile').click();
-    document.getElementById('syncFile').onchange = (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const r = new FileReader();
-      r.onload = () => send({ type: 'import_sync_file', content: String(r.result || ''), passphrase: getPassphrase() });
-      r.readAsText(file);
-      e.target.value = '';
-    };
+    document.getElementById('importSyncBtn').onclick = () => beginImport('backup');
 
     const emitSave = () => {
       const settings = {
@@ -693,6 +728,14 @@
     });
 
     send({ type: 'request_settings' });
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+      // Use a separate frame so the paint signal cannot replace a Settings command.
+      const frame = document.createElement('iframe');
+      frame.hidden = true;
+      document.body.appendChild(frame);
+      frame.src = 'https://sen-ipc.local/?token=__SEN_IPC_TOKEN__&msg='
+        + encodeURIComponent(JSON.stringify({ type: 'content_ready' }));
+    })));
   </script>
 </body>
 

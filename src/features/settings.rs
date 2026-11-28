@@ -27,7 +27,7 @@ impl SearchEngine {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserSettings {
     pub dark_mode: bool,
@@ -73,11 +73,9 @@ impl BrowserSettings {
         Self::default()
     }
 
-    pub fn save(&self) {
-        let path = Self::config_path();
-        if let Ok(json) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(path, json);
-        }
+    pub fn save(&self) -> Result<(), String> {
+        let json = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(Self::config_path(), json).map_err(|e| format!("Cannot save settings: {e}"))
     }
 }
 

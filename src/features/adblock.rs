@@ -84,12 +84,11 @@ pub const TAB_INIT_SCRIPT: &str = r#"
         __senIpcFrame.style.display = 'none';
         (document.body || document.documentElement).appendChild(__senIpcFrame);
       }
-      __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify(obj));
+      __senIpcFrame.src = 'https://sen-ipc.local/?token=__SEN_IPC_TOKEN__&msg=' + encodeURIComponent(JSON.stringify(obj));
     } catch {}
   };
 
   // --- Report URL, Title, Favicon, Loading, and target=_blank links to Sen Browser ---
-  const tabId = window.__senTabId || 0;
   const getFavicon = () => {
     const link = document.querySelector('link[rel~="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]');
     if (link && link.href) return link.href;
@@ -102,8 +101,6 @@ pub const TAB_INIT_SCRIPT: &str = r#"
     if (!location.href || location.href === 'about:blank' || location.href.startsWith('data:')) return;
     post({
       type: 'page_meta',
-      tab_id: tabId,
-      url: location.href,
       title: document.title || location.hostname || location.href,
       favicon: getFavicon(),
       loading: !!loading
@@ -129,6 +126,7 @@ pub const TAB_INIT_SCRIPT: &str = r#"
   else document.addEventListener('DOMContentLoaded', attachTitleObs, { once: true });
 
   document.addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
     const a = e.target?.closest?.('a[href]');
     if (!a || !a.href || !a.href.startsWith('http')) return;
     if (e.altKey) {
@@ -144,6 +142,7 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   // --- Keyboard shortcuts forwarding ---
   window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return;
     if (e.key === 'Escape') {
       post({ type: 'close_overlays' });
       return;
@@ -151,7 +150,7 @@ pub const TAB_INIT_SCRIPT: &str = r#"
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
-      if (k === 't' || k === 'w' || k === 'l' || k === 'r' || k === 'k') {
+      if (k === 't' || k === 'w' || k === 'l' || k === 'r' || k === 'k' || k === ',') {
         e.preventDefault();
         post({ type: 'shortcut', key: k });
         return;

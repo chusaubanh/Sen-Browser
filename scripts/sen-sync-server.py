@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import secrets
+import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "sync_data")
@@ -28,12 +29,42 @@ def hash_pw(pw, salt):
     return hashlib.pbkdf2_hmac("sha256", pw.encode(), salt.encode(), 100_000).hex()
 
 
+def read_sync_blob(path):
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return 0, None
+    if "sync_version" in data and "blob" in data:
+        return data["sync_version"], data["blob"]
+    return 1, data
+
+
+def save_sync_blob(path, version, blob):
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=DATA_DIR, delete=False
+    ) as f:
+        temporary_path = f.name
+    try:
+        with open(temporary_path, "w", encoding="utf-8") as f:
+            json.dump({"sync_version": version, "blob": blob}, f)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if os.path.exists(temporary_path):
+            os.unlink(temporary_path)
+
+
 class SenSyncHandler(BaseHTTPRequestHandler):
-    def _json(self, code, obj):
+    def _json(self, code, obj, version=None):
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
+        if version is not None:
+            self.send_header("ETag", f'"{version}"')
+            self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
@@ -84,10 +115,15 @@ class SenSyncHandler(BaseHTTPRequestHandler):
             email = self._auth_email()
             if not email:
                 return self._json(401, {"error": "Unauthorized"})
-            blob = self._read_json()
+            expected = self.headers.get("If-Match")
+            if expected is None:
+                return self._json(428, {"error": "Update the client to send the sync version"})
             blob_path = os.path.join(DATA_DIR, hashlib.sha256(email.encode()).hexdigest() + ".json")
-            with open(blob_path, "w", encoding="utf-8") as f:
-                json.dump(blob, f)
+            version, _ = read_sync_blob(blob_path)
+            if expected != f'"{version}"':
+                return self._json(412, {"error": "Sync changed on another device. Retry to merge the latest data."})
+            blob = self._read_json()
+            save_sync_blob(blob_path, version + 1, blob)
             return self._json(200, {"ok": True})
 
         self._json(404, {"error": "Not found"})
@@ -98,10 +134,10 @@ class SenSyncHandler(BaseHTTPRequestHandler):
             if not email:
                 return self._json(401, {"error": "Unauthorized"})
             blob_path = os.path.join(DATA_DIR, hashlib.sha256(email.encode()).hexdigest() + ".json")
-            if not os.path.exists(blob_path):
-                return self._json(404, {"error": "No sync data yet"})
-            with open(blob_path, "r", encoding="utf-8") as f:
-                return self._json(200, json.load(f))
+            version, blob = read_sync_blob(blob_path)
+            if blob is None:
+                return self._json(404, {"error": "No sync data yet"}, version=0)
+            return self._json(200, blob, version=version)
         self._json(404, {"error": "Not found"})
 
 

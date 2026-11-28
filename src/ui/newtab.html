@@ -24,6 +24,7 @@
     --accent: #db2777;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { background-color: var(--bg); }
   body {
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Inter, sans-serif;
     background: radial-gradient(circle at 50% 10%, rgba(232, 121, 160, 0.11), transparent 52%), var(--bg);
@@ -38,10 +39,12 @@
   .wrap {
     width: 100%;
     max-width: 680px;
-    animation: fadeUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .new-tab-visible .wrap {
+    animation: fadeUp 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @keyframes fadeUp {
-    from { opacity: 0; transform: translateY(10px); }
+    from { opacity: 0; transform: translateY(4px); }
     to { opacity: 1; transform: translateY(0); }
   }
   .hero {
@@ -165,6 +168,10 @@
     font-size: 12px;
     color: var(--muted);
   }
+  @media (prefers-reduced-motion: reduce) {
+    .new-tab-visible .wrap { animation: none; }
+    .search-box, .fav { transition: none; }
+  }
 </style>
 </head>
 <body>
@@ -210,16 +217,34 @@
   </div>
 <script>
   let __senIpcFrame = null;
-  document.getElementById('searchForm').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const val = document.getElementById('q').value.trim();
-    if (!val) return;
+  let navigating = false;
+  const send = (message) => {
     if (!__senIpcFrame) {
       __senIpcFrame = document.createElement('iframe');
       __senIpcFrame.style.display = 'none';
       document.body.appendChild(__senIpcFrame);
     }
-    __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify({ type: 'navigate', url: val }));
+    __senIpcFrame.src = 'https://sen-ipc.local/?token=__SEN_IPC_TOKEN__&msg=' + encodeURIComponent(JSON.stringify(message));
+  };
+  const navigate = (url) => {
+    navigating = true;
+    send({ type: 'navigate', url });
+  };
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+    if (navigating) return;
+    document.documentElement.classList.add('new-tab-visible');
+    send({ type: 'content_ready' });
+  })));
+  document.getElementById('searchForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const value = document.getElementById('q').value.trim();
+    if (value) navigate(value);
+  });
+  document.querySelector('.favorites').addEventListener('click', (e) => {
+    const link = e.target.closest('a[href]');
+    if (!link) return;
+    e.preventDefault();
+    navigate(link.href);
   });
 </script>
 </body>

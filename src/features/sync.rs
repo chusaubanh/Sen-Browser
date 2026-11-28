@@ -11,6 +11,8 @@ pub struct SyncAccount {
     pub token: String,
     pub device_name: String,
     pub last_synced_at: Option<String>,
+    #[serde(default)]
+    pub settings_version: Option<i64>,
 }
 
 #[derive(Serialize)]
@@ -65,10 +67,35 @@ impl SyncAccount {
     }
 }
 
-fn http_agent() -> ureq::Agent {
+fn http_agent(url: &str) -> ureq::Agent {
     ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(5))
+        .redirects(0)
+        .try_proxy_from_env(!url.starts_with("http://"))
         .build()
+}
+
+fn remote_base(raw: &str) -> Result<String, String> {
+    let parsed = url::Url::parse(raw.trim()).map_err(|_| "Enter a valid Sync Server URL".to_string())?;
+    let loopback = match parsed.host() {
+        Some(url::Host::Domain(host)) => host == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        None => false,
+    };
+    let https_or_loopback = parsed.scheme() == "https" || (parsed.scheme() == "http" && loopback);
+    if !parsed.has_host() || !https_or_loopback || !parsed.username().is_empty()
+        || parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some()
+    {
+        return Err("Use an HTTPS Sync Server URL. HTTP is allowed on loopback only.".to_string());
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_string())
+}
+
+pub fn default_server_url() -> Option<String> {
+    let configured = std::env::var("SEN_SYNC_SERVER_URL").ok()
+        .or_else(|| option_env!("SEN_SYNC_SERVER_URL").map(str::to_string))?;
+    remote_base(&configured).ok()
 }
 
 fn format_ureq_err(prefix: &str, err: ureq::Error) -> String {
@@ -152,13 +179,15 @@ pub fn register_account(
             token: "local-session".to_string(),
             device_name,
             last_synced_at: None,
+            settings_version: None,
         };
         acct.save();
         return Ok(acct);
     }
 
+    let base = remote_base(base)?;
     let url = format!("{base}/api/auth/register");
-    let resp: AuthResponse = http_agent()
+    let resp: AuthResponse = http_agent(&url)
         .post(&url)
         .send_json(AuthRequest {
             email: &clean_email,
@@ -171,10 +200,11 @@ pub fn register_account(
 
     let acct = SyncAccount {
         email: clean_email,
-        server_url: base.to_string(),
+        server_url: base,
         token: resp.token,
         device_name,
         last_synced_at: None,
+        settings_version: None,
     };
     acct.save();
     Ok(acct)
@@ -203,13 +233,15 @@ pub fn login_account(
             token: "local-session".to_string(),
             device_name,
             last_synced_at: None,
+            settings_version: None,
         };
         acct.save();
         return Ok(acct);
     }
 
+    let base = remote_base(base)?;
     let url = format!("{base}/api/auth/login");
-    let resp: AuthResponse = http_agent()
+    let resp: AuthResponse = http_agent(&url)
         .post(&url)
         .send_json(AuthRequest {
             email: &clean_email,
@@ -222,38 +254,78 @@ pub fn login_account(
 
     let acct = SyncAccount {
         email: clean_email,
-        server_url: base.to_string(),
+        server_url: base,
         token: resp.token,
         device_name,
         last_synced_at: None,
+        settings_version: None,
     };
     acct.save();
     Ok(acct)
 }
 
-pub fn push_sync_blob(account: &SyncAccount, blob: &EncryptedBlob) -> Result<(), String> {
-    if account.server_url == "local" || account.server_url.is_empty() {
-        return Err("Local account uses .sen-sync file export, or set a Sync Server URL".to_string());
-    }
-    let url = format!("{}/api/sync/push", account.server_url.trim_end_matches('/'));
-    http_agent()
+pub fn push_sync_blob(account: &SyncAccount, blob: &EncryptedBlob, version: i64) -> Result<(), String> {
+    let url = format!("{}/api/sync/push", remote_base(&account.server_url)?);
+    let response = http_agent(&url)
         .post(&url)
         .set("Authorization", &format!("Bearer {}", account.token))
+        .set("If-Match", &format!("\"{version}\""))
         .send_json(blob)
         .map_err(|e| format_ureq_err("Push sync failed", e))?;
-    Ok(())
+    if response.status() == 200 { return Ok(()); }
+    Err(format!("Unexpected sync response: HTTP {}", response.status()))
 }
 
-pub fn pull_sync_blob(account: &SyncAccount) -> Result<EncryptedBlob, String> {
+pub fn pull_sync_blob(account: &SyncAccount) -> Result<(i64, Option<EncryptedBlob>), String> {
     if account.server_url == "local" || account.server_url.is_empty() {
         return Err("Local account uses .sen-sync file import, or set a Sync Server URL".to_string());
     }
-    let url = format!("{}/api/sync/pull", account.server_url.trim_end_matches('/'));
-    http_agent()
+    let url = format!("{}/api/sync/pull", remote_base(&account.server_url)?);
+    let response = match http_agent(&url)
         .get(&url)
         .set("Authorization", &format!("Bearer {}", account.token))
         .call()
-        .map_err(|e| format_ureq_err("Pull sync failed", e))?
-        .into_json()
-        .map_err(|e| format!("Invalid sync blob: {e}"))
+    {
+        Ok(response) if response.status() == 200 => response,
+        Err(ureq::Error::Status(404, response)) => response,
+        Ok(response) => return Err(format!("Unexpected sync response: HTTP {}", response.status())),
+        Err(e) => return Err(format_ureq_err("Pull sync failed", e)),
+    };
+    let version = response.header("ETag")
+        .and_then(|tag| tag.strip_prefix('"')?.strip_suffix('"')?.parse::<i64>().ok())
+        .filter(|&version| if response.status() == 404 { version == 0 } else { version > 0 })
+        .ok_or_else(|| "Sync Server must support version checks. Update the server before syncing.".to_string())?;
+    if version == 0 {
+        return Ok((version, None));
+    }
+    let blob = response.into_json().map_err(|e| format!("Invalid sync blob: {e}"))?;
+    Ok((version, Some(blob)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::remote_base;
+
+    #[test]
+    fn remote_sync_requires_https_and_clean_urls() {
+        for url in [
+            "https://sync.example.org/",
+            "http://localhost:8787",
+            "http://127.0.0.1:8787",
+            "http://[::1]:8787",
+        ] {
+            assert!(remote_base(url).is_ok(), "{url}");
+        }
+        for url in [
+            "http://sync.example.org",
+            "http://localhost.example.org",
+            "http://localhost@sync.example.org",
+            "https://secret@sync.example.org",
+            "https://sync.example.org?x=y",
+            "https://sync.example.org#fragment",
+            "file:///sync",
+        ] {
+            assert!(remote_base(url).is_err(), "{url}");
+        }
+    }
 }

@@ -8,6 +8,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use std::path::PathBuf;
+use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, path::Path};
 
 use crate::features::settings::BrowserSettings;
 
@@ -75,9 +76,15 @@ pub fn encrypt_vault(data: &VaultData, passphrase: &str) -> Result<EncryptedBlob
 }
 
 pub fn decrypt_vault(blob: &EncryptedBlob, passphrase: &str) -> Result<VaultData, String> {
+    if blob.version != 1 {
+        return Err("Unsupported vault version".to_string());
+    }
     let salt = B64.decode(&blob.salt_b64).map_err(|e| e.to_string())?;
     let nonce_bytes = B64.decode(&blob.nonce_b64).map_err(|e| e.to_string())?;
     let ciphertext = B64.decode(&blob.ciphertext_b64).map_err(|e| e.to_string())?;
+    if salt.len() != 16 || nonce_bytes.len() != 12 {
+        return Err("Invalid encrypted vault parameters".to_string());
+    }
 
     let key = derive_key(passphrase, &salt);
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|e| e.to_string())?;
@@ -121,18 +128,68 @@ impl VaultData {
         (added_creds, added_bm)
     }
 
-    pub fn save_encrypted(&self, passphrase: &str) -> Result<(), String> {
-        let blob = encrypt_vault(self, passphrase)?;
-        let json = serde_json::to_string_pretty(&blob).map_err(|e| e.to_string())?;
-        std::fs::write(Self::vault_path(), json).map_err(|e| e.to_string())
+    pub fn open(passphrase: &str) -> Result<Self, String> {
+        Self::read_or_new(&Self::vault_path(), passphrase)
     }
 
-    #[allow(dead_code)]
-    pub fn load_encrypted(passphrase: &str) -> Result<Self, String> {
-        let raw = std::fs::read_to_string(Self::vault_path()).map_err(|e| e.to_string())?;
-        let blob: EncryptedBlob = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-        decrypt_vault(&blob, passphrase)
+    fn read_or_new(path: &Path, passphrase: &str) -> Result<Self, String> {
+        if passphrase.is_empty() {
+            return Err("Enter your vault passphrase".to_string());
+        }
+        match fs::read(path) {
+            Ok(raw) => {
+                let blob: EncryptedBlob = serde_json::from_slice(&raw)
+                    .map_err(|e| format!("Cannot read encrypted vault: {e}"))?;
+                decrypt_vault(&blob, passphrase)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(format!("Cannot read vault: {e}")),
+        }
     }
+
+    pub fn merge_encrypted(
+        passphrase: &str,
+        incoming: Self,
+    ) -> Result<(Self, (usize, usize)), String> {
+        Self::merge_at(&Self::vault_path(), passphrase, incoming)
+    }
+
+    fn merge_at(
+        path: &Path,
+        passphrase: &str,
+        incoming: Self,
+    ) -> Result<(Self, (usize, usize)), String> {
+        // Deny sharing on the lock file for the duration of the read/merge/write.
+        let _lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .share_mode(0)
+            .open(path.with_extension("lock"))
+            .map_err(|e| format!("Cannot lock vault: {e}"))?;
+        let mut vault = Self::read_or_new(path, passphrase)?;
+        let counts = vault.merge(incoming);
+        let blob = encrypt_vault(&vault, passphrase)?;
+        write_encrypted_file(path, &blob)?;
+        Ok((vault, counts))
+    }
+}
+
+pub fn write_encrypted_file(path: &Path, blob: &EncryptedBlob) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(blob).map_err(|e| e.to_string())?;
+    let temp_path = path.with_extension(format!("{:032x}.tmp", rand::random::<u128>()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp_path)
+        .map_err(|e| format!("Cannot create encrypted file: {e}"))?;
+    let result = file.write_all(&json).and_then(|()| file.sync_all());
+    drop(file);
+    let result = result.and_then(|()| fs::rename(&temp_path, path));
+    if result.is_err() {
+        let _ = fs::remove_file(&temp_path);
+    }
+    result.map_err(|e| format!("Cannot save encrypted file: {e}"))
 }
 
 #[cfg(test)]
@@ -159,5 +216,44 @@ mod tests {
         assert_eq!(restored.credentials, vault.credentials);
         assert_eq!(restored.bookmarks, vault.bookmarks);
         assert!(decrypt_vault(&blob, "wrong-pass").is_err());
+    }
+
+    #[test]
+    fn rejects_invalid_blob_parameters() {
+        let mut blob = EncryptedBlob {
+            version: 1,
+            salt_b64: B64.encode([0; 16]),
+            nonce_b64: B64.encode([0; 11]),
+            ciphertext_b64: String::new(),
+        };
+        assert!(decrypt_vault(&blob, "test").is_err());
+        blob.version = 2;
+        assert_eq!(decrypt_vault(&blob, "test").unwrap_err(), "Unsupported vault version");
+    }
+
+    #[test]
+    fn merge_preserves_saved_vault_and_rejects_wrong_passphrase() {
+        let dir = std::env::temp_dir().join(format!("sen-vault-test-{:032x}", rand::random::<u128>()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("vault.sen");
+        let bookmark = |name: &str| VaultData {
+            bookmarks: vec![Bookmark {
+                title: name.into(),
+                url: format!("https://{name}.example"),
+                folder: String::new(),
+            }],
+            ..Default::default()
+        };
+        VaultData::merge_at(&path, "vault-pass", bookmark("first")).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(VaultData::merge_at(&path, "wrong-pass", bookmark("ignored")).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+        VaultData::merge_at(&path, "vault-pass", bookmark("second")).unwrap();
+        let data = VaultData::read_or_new(&path, "vault-pass").unwrap();
+        let titles: Vec<_> = data.bookmarks.iter().map(|item| item.title.as_str()).collect();
+        assert_eq!(titles, ["first", "second"]);
+        fs::remove_file(path).unwrap();
+        fs::remove_file(dir.join("vault.lock")).unwrap();
+        fs::remove_dir(dir).unwrap();
     }
 }

@@ -8,7 +8,9 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SetWindowPos, ShowWindow, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE, SW_SHOW,
+    BeginDeferWindowPos, DeferWindowPos, EndDeferWindowPos, GetWindowLongPtrW, SetWindowPos,
+    GWL_STYLE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, WS_VISIBLE,
 };
 
 pub type WKTypeRef = *const c_void;
@@ -94,8 +96,6 @@ pub struct WebKitApi {
         unsafe extern "C" fn(RECT, WKPageConfigurationRef, HWND) -> WKViewRef,
     pub wk_view_get_page: unsafe extern "C" fn(WKViewRef) -> WKPageRef,
     pub wk_view_get_window: unsafe extern "C" fn(WKViewRef) -> HWND,
-    pub wk_view_set_parent_window: unsafe extern "C" fn(WKViewRef, HWND),
-    pub wk_page_close: unsafe extern "C" fn(WKPageRef),
     pub wk_page_load_url: unsafe extern "C" fn(WKPageRef, WKURLRef),
     pub wk_page_load_html_string:
         unsafe extern "C" fn(WKPageRef, WKStringRef, WKURLRef),
@@ -115,6 +115,8 @@ pub struct WebKitApi {
         unsafe extern "C" fn(WKPageRef, *const WKPageNavigationClientV0),
     pub wk_navigation_action_copy_request:
         unsafe extern "C" fn(WKNavigationActionRef) -> WKURLRequestRef,
+    pub wk_navigation_action_has_unconsumed_user_gesture:
+        unsafe extern "C" fn(WKNavigationActionRef) -> bool,
     pub wk_url_request_copy_url: unsafe extern "C" fn(WKURLRequestRef) -> WKURLRef,
     pub wk_frame_policy_listener_use: unsafe extern "C" fn(WKFramePolicyListenerRef),
     pub wk_frame_policy_listener_ignore: unsafe extern "C" fn(WKFramePolicyListenerRef),
@@ -227,8 +229,6 @@ pub fn api() -> &'static WebKitApi {
                 wk_view_create: load_sym(&lib, b"WKViewCreate\0"),
                 wk_view_get_page: load_sym(&lib, b"WKViewGetPage\0"),
                 wk_view_get_window: load_sym(&lib, b"WKViewGetWindow\0"),
-                wk_view_set_parent_window: load_sym(&lib, b"WKViewSetParentWindow\0"),
-                wk_page_close: load_sym(&lib, b"WKPageClose\0"),
                 wk_page_load_url: load_sym(&lib, b"WKPageLoadURL\0"),
                 wk_page_load_html_string: load_sym(&lib, b"WKPageLoadHTMLString\0"),
                 wk_page_go_back: load_sym(&lib, b"WKPageGoBack\0"),
@@ -248,6 +248,10 @@ pub fn api() -> &'static WebKitApi {
                 wk_navigation_action_copy_request: load_sym(
                     &lib,
                     b"WKNavigationActionCopyRequest\0",
+                ),
+                wk_navigation_action_has_unconsumed_user_gesture: load_sym(
+                    &lib,
+                    b"WKNavigationActionHasUnconsumedUserGesture\0",
                 ),
                 wk_url_request_copy_url: load_sym(&lib, b"WKURLRequestCopyURL\0"),
                 wk_frame_policy_listener_use: load_sym(&lib, b"WKFramePolicyListenerUse\0"),
@@ -320,9 +324,52 @@ pub fn set_hwnd_bounds(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
-pub fn set_hwnd_visible(hwnd: HWND, visible: bool) {
+pub struct ViewPlacement {
+    hwnd: HWND,
+    bounds: (i32, i32, i32, i32),
+    flags: u32,
+}
+
+impl ViewPlacement {
+    pub fn new(hwnd: HWND, bounds: Option<(i32, i32, i32, i32)>, visible: bool) -> Option<Self> {
+        let shown = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_VISIBLE != 0 };
+        if bounds.is_none() && shown == visible {
+            return None;
+        }
+        let mut flags = SWP_NOZORDER | SWP_NOACTIVATE;
+        if bounds.is_none() {
+            flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+        if shown != visible {
+            flags |= if visible { SWP_SHOWWINDOW } else { SWP_HIDEWINDOW };
+        }
+        Some(Self { hwnd, bounds: bounds.unwrap_or_default(), flags })
+    }
+}
+
+pub fn apply_view_placements(placements: &[ViewPlacement]) {
+    if placements.is_empty() {
+        return;
+    }
     unsafe {
-        ShowWindow(hwnd, if visible { SW_SHOW } else { SW_HIDE });
+        let mut batch = BeginDeferWindowPos(placements.len() as i32);
+        for placement in placements {
+            if batch.is_null() {
+                break;
+            }
+            let (x, y, w, h) = placement.bounds;
+            batch = DeferWindowPos(batch, placement.hwnd, std::ptr::null_mut(), x, y, w, h, placement.flags);
+        }
+        if !batch.is_null() && EndDeferWindowPos(batch) != 0 {
+            return;
+        }
+        // Keep the outgoing view visible until the incoming views are in place.
+        for hide in [false, true] {
+            for placement in placements.iter().filter(|item| (item.flags & SWP_HIDEWINDOW != 0) == hide) {
+                let (x, y, w, h) = placement.bounds;
+                SetWindowPos(placement.hwnd, std::ptr::null_mut(), x, y, w, h, placement.flags);
+            }
+        }
     }
 }
 
