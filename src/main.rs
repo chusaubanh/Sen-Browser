@@ -34,9 +34,11 @@ use webkit_ffi::{
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 const CHROME_HEIGHT: i32 = 82;
+const COMPACT_CHROME_HEIGHT: i32 = 44;
 const CHROME_HTML: &str = include_str!("ui/chrome.html");
 const NEWTAB_HTML: &str = include_str!("ui/newtab.html");
 const SETTINGS_HTML: &str = include_str!("ui/settings.html");
+const PALETTE_HTML: &str = include_str!("ui/palette.html");
 const NEWTAB_URL: &str = "sen://newtab";
 const SETTINGS_URL: &str = "sen://settings";
 
@@ -58,12 +60,20 @@ enum IpcMessage {
     CloseTab { id: u64 },
     CloseActiveTab,
     SwitchTab { id: u64 },
+    SwitchWorkspace { name: String },
     Back,
     Forward,
     Reload,
     SleepInactive,
     ToggleAdblock,
     ToggleTheme,
+    ToggleSplit,
+    ToggleCompact,
+    TogglePalette,
+    ClosePalette,
+    PaletteReady,
+    OpenGlance { url: String },
+    CloseOverlays,
     OpenSettings,
     RequestSettings,
     SaveSettings { settings: BrowserSettings },
@@ -105,6 +115,10 @@ struct TabState {
 struct UiState {
     tabs: Vec<TabState>,
     active_id: u64,
+    workspaces: Vec<String>,
+    active_workspace: String,
+    split_active: bool,
+    compact_mode: bool,
     adblock_enabled: bool,
     blocked_count: u64,
     sleeping_count: usize,
@@ -136,6 +150,7 @@ impl Drop for WebKitViewHandle {
 
 struct Tab {
     id: u64,
+    workspace: String,
     title: String,
     url: String,
     favicon: String,
@@ -150,6 +165,10 @@ struct BrowserState {
     tabs: HashMap<u64, Tab>,
     order: Vec<u64>,
     active_id: u64,
+    workspaces: Vec<String>,
+    active_workspace: String,
+    split_tab_id: Option<u64>,
+    compact_mode: bool,
     next_id: u64,
     adblock_enabled: Arc<AtomicBool>,
     blocked_count: u64,
@@ -158,6 +177,8 @@ struct BrowserState {
     settings: BrowserSettings,
     vault: VaultData,
     account: Option<SyncAccount>,
+    glance_view: Option<WebKitViewHandle>,
+    palette_view: Option<WebKitViewHandle>,
 }
 
 impl BrowserState {
@@ -169,6 +190,10 @@ impl BrowserState {
             tabs: HashMap::new(),
             order: Vec::new(),
             active_id: 0,
+            workspaces: vec!["Main".to_string(), "Work".to_string(), "Dev".to_string()],
+            active_workspace: "Main".to_string(),
+            split_tab_id: None,
+            compact_mode: false,
             next_id: 1,
             adblock_enabled,
             blocked_count: 0,
@@ -177,6 +202,8 @@ impl BrowserState {
             settings,
             vault: VaultData::default(),
             account: SyncAccount::load(),
+            glance_view: None,
+            palette_view: None,
         }
     }
 
@@ -190,24 +217,29 @@ impl BrowserState {
             .order
             .iter()
             .filter_map(|id| self.tabs.get(id))
-            .map(|t| {
+            .filter(|t| {
                 if t.sleeping {
                     sleeping_count += 1;
                 }
-                TabState {
-                    id: t.id,
-                    title: t.title.clone(),
-                    url: t.url.clone(),
-                    favicon: t.favicon.clone(),
-                    loading: t.loading,
-                    sleeping: t.sleeping,
-                }
+                t.workspace == self.active_workspace
+            })
+            .map(|t| TabState {
+                id: t.id,
+                title: t.title.clone(),
+                url: t.url.clone(),
+                favicon: t.favicon.clone(),
+                loading: t.loading,
+                sleeping: t.sleeping,
             })
             .collect();
 
         let state = UiState {
             tabs,
             active_id: self.active_id,
+            workspaces: self.workspaces.clone(),
+            active_workspace: self.active_workspace.clone(),
+            split_active: self.split_tab_id.is_some(),
+            compact_mode: self.compact_mode,
             adblock_enabled: self.is_adblock_enabled(),
             blocked_count: self.blocked_count,
             sleeping_count,
@@ -323,9 +355,13 @@ fn load_html(page: WKPageRef, html: &str) {
     }
 }
 
-fn chrome_bounds(window: &Window) -> RECT {
+fn current_chrome_height(compact: bool) -> i32 {
+    if compact { COMPACT_CHROME_HEIGHT } else { CHROME_HEIGHT }
+}
+
+fn chrome_bounds_for(window: &Window, compact: bool) -> RECT {
     let size = window.inner_size();
-    let h = (CHROME_HEIGHT as f64 * window.scale_factor()).round() as i32;
+    let h = (current_chrome_height(compact) as f64 * window.scale_factor()).round() as i32;
     RECT {
         left: 0,
         top: 0,
@@ -334,14 +370,174 @@ fn chrome_bounds(window: &Window) -> RECT {
     }
 }
 
-fn content_bounds(window: &Window) -> RECT {
+fn content_bounds_for(window: &Window, compact: bool) -> RECT {
     let size = window.inner_size();
-    let top = (CHROME_HEIGHT as f64 * window.scale_factor()).round() as i32;
+    let top = (current_chrome_height(compact) as f64 * window.scale_factor()).round() as i32;
     RECT {
         left: 0,
         top,
         right: size.width as i32,
         bottom: (size.height as i32).max(top + 1),
+    }
+}
+
+fn chrome_bounds(window: &Window) -> RECT {
+    chrome_bounds_for(window, false)
+}
+
+fn content_bounds(window: &Window) -> RECT {
+    content_bounds_for(window, false)
+}
+
+#[derive(Serialize)]
+struct PaletteItem {
+    title: String,
+    kind: String,
+    action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab_id: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cmd: Option<String>,
+}
+
+#[derive(Serialize)]
+struct PalettePayload {
+    dark_mode: bool,
+    items: Vec<PaletteItem>,
+}
+
+fn send_palette_data(state: &BrowserState) {
+    let Some(pv) = &state.palette_view else { return };
+    let mut items = Vec::new();
+    for &id in &state.order {
+        if let Some(t) = state.tabs.get(&id) {
+            items.push(PaletteItem {
+                title: t.title.clone(),
+                kind: format!("Tab · {}", t.workspace),
+                action: "tab".to_string(),
+                tab_id: Some(id),
+                url: None,
+                cmd: None,
+            });
+        }
+    }
+    for b in &state.vault.bookmarks {
+        items.push(PaletteItem {
+            title: b.title.clone(),
+            kind: "Bookmark".to_string(),
+            action: "url".to_string(),
+            tab_id: None,
+            url: Some(b.url.clone()),
+            cmd: None,
+        });
+    }
+    let cmds = [
+        ("Toggle Split View (Ctrl+Shift+V)", "toggle_split"),
+        ("Toggle Compact Mode (Ctrl+Shift+C)", "toggle_compact"),
+        ("Sleep Inactive Tabs (Ctrl+Shift+S)", "sleep_inactive"),
+        ("Toggle Dark / Light Mode", "toggle_theme"),
+        ("Open Settings (Ctrl+,)", "open_settings"),
+    ];
+    for (label, cmd) in cmds {
+        items.push(PaletteItem {
+            title: label.to_string(),
+            kind: "Command".to_string(),
+            action: "cmd".to_string(),
+            tab_id: None,
+            url: None,
+            cmd: Some(cmd.to_string()),
+        });
+    }
+    if let Ok(json) = serde_json::to_string(&PalettePayload {
+        dark_mode: state.dark_mode,
+        items,
+    }) {
+        eval_js(pv.page, &format!("window.__setPaletteData && window.__setPaletteData({json});"));
+    }
+}
+
+fn open_palette(window: &Window, state: &mut BrowserState) {
+    if state.palette_view.is_some() {
+        state.palette_view = None;
+        return;
+    }
+    let size = window.inner_size();
+    let w = (560.0 * window.scale_factor()).round() as i32;
+    let h = (340.0 * window.scale_factor()).round() as i32;
+    let left = ((size.width as i32 - w) / 2).max(16);
+    let top = (92.0 * window.scale_factor()).round() as i32;
+    let bounds = RECT {
+        left,
+        top,
+        right: left + w,
+        bottom: top + h,
+    };
+    let pv = create_webkit_view(
+        window.hwnd() as HWND,
+        state.shared_ctx,
+        bounds,
+        None,
+        false,
+        state.settings.background_cpu_limit,
+    );
+    load_html(pv.page, &themed_html(PALETTE_HTML, state.dark_mode));
+    focus_hwnd(pv.hwnd);
+    state.palette_view = Some(pv);
+}
+
+fn open_glance(window: &Window, state: &mut BrowserState, url: &str) {
+    state.glance_view = None;
+    let size = window.inner_size();
+    let mx = (size.width as f64 * 0.12).round() as i32;
+    let my = (size.height as f64 * 0.12).round() as i32;
+    let bounds = RECT {
+        left: mx,
+        top: my.max(90),
+        right: (size.width as i32 - mx).max(mx + 200),
+        bottom: (size.height as i32 - my).max(my + 200),
+    };
+    let gv = create_webkit_view(
+        window.hwnd() as HWND,
+        state.shared_ctx,
+        bounds,
+        Some(adblock::TAB_INIT_SCRIPT),
+        true,
+        state.settings.background_cpu_limit,
+    );
+    load_url(gv.page, url);
+    focus_hwnd(gv.hwnd);
+    state.glance_view = Some(gv);
+}
+
+fn layout_views(window: &Window, chrome: &WebKitViewHandle, state: &mut BrowserState) {
+    let cb = chrome_bounds_for(window, state.compact_mode);
+    set_hwnd_bounds(chrome.hwnd, cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top);
+
+    let full = content_bounds_for(window, state.compact_mode);
+    let w = (full.right - full.left).max(2);
+    let h = (full.bottom - full.top).max(1);
+
+    let split_id = state.split_tab_id.filter(|id| *id != state.active_id && state.tabs.contains_key(id));
+    if split_id.is_none() {
+        state.split_tab_id = None;
+    }
+
+    for (&id, tab) in state.tabs.iter() {
+        if let Some(wk) = &tab.wk {
+            if id == state.active_id {
+                let width = if split_id.is_some() { w / 2 } else { w };
+                set_hwnd_bounds(wk.hwnd, full.left, full.top, width, h);
+                set_hwnd_visible(wk.hwnd, true);
+            } else if Some(id) == split_id {
+                let half = w / 2;
+                set_hwnd_bounds(wk.hwnd, full.left + half, full.top, w - half, h);
+                set_hwnd_visible(wk.hwnd, true);
+            } else {
+                set_hwnd_visible(wk.hwnd, false);
+            }
+        }
     }
 }
 
@@ -512,6 +708,7 @@ fn create_tab(window: &Window, state: &mut BrowserState, target: Option<&str>) {
     };
     let tab = Tab {
         id: tab_id,
+        workspace: state.active_workspace.clone(),
         title,
         url: initial_url,
         favicon: String::new(),
@@ -598,7 +795,7 @@ fn close_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
 fn sleep_inactive_tabs(state: &mut BrowserState, force_all_background: bool) {
     let now = Instant::now();
     for (&id, tab) in state.tabs.iter_mut() {
-        let is_active = id == state.active_id;
+        let is_active = id == state.active_id || Some(id) == state.split_tab_id;
         let is_newtab = tab.url == NEWTAB_URL;
         let should_sleep = if force_all_background {
             !is_active && !tab.sleeping && !is_newtab
@@ -791,14 +988,7 @@ fn main() {
                 event: WindowEvent::Resized(_),
                 ..
             } => {
-                let cb = chrome_bounds(&window);
-                set_hwnd_bounds(chrome.hwnd, cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top);
-                let tb = content_bounds(&window);
-                for tab in state.tabs.values() {
-                    if let Some(wk) = &tab.wk {
-                        set_hwnd_bounds(wk.hwnd, tb.left, tb.top, tb.right - tb.left, tb.bottom - tb.top);
-                    }
-                }
+                layout_views(&window, &chrome, &mut state);
             }
             Event::UserEvent(user_event) => match user_event {
                 UserEvent::Ipc(raw) => {
@@ -809,17 +999,52 @@ fn main() {
                             IpcMessage::NewTab => {
                                 create_tab(&window, &mut state, None);
                                 apply_theme_to_tabs(&state);
+                                layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::OpenNewTab { url } => {
                                 create_tab(&window, &mut state, Some(&url));
                                 apply_theme_to_tabs(&state);
+                                layout_views(&window, &chrome, &mut state);
                             }
-                            IpcMessage::CloseTab { id } => close_tab(&window, &mut state, id),
+                            IpcMessage::CloseTab { id } => {
+                                close_tab(&window, &mut state, id);
+                                layout_views(&window, &chrome, &mut state);
+                            }
                             IpcMessage::CloseActiveTab => {
                                 let id = state.active_id;
                                 close_tab(&window, &mut state, id);
+                                layout_views(&window, &chrome, &mut state);
                             }
-                            IpcMessage::SwitchTab { id } => switch_tab(&window, &mut state, id),
+                            IpcMessage::SwitchTab { id } => {
+                                switch_tab(&window, &mut state, id);
+                                layout_views(&window, &chrome, &mut state);
+                            }
+                            IpcMessage::SwitchWorkspace { name } => {
+                                if state.active_workspace != name {
+                                    state.active_workspace = name.clone();
+                                    state.split_tab_id = None;
+                                    // Auto-hibernate tabs in other workspaces to save RAM
+                                    for tab in state.tabs.values_mut() {
+                                        if tab.workspace != name && tab.url != NEWTAB_URL && !tab.sleeping {
+                                            tab.wk = None;
+                                            tab.sleeping = true;
+                                            tab.loading = false;
+                                        }
+                                    }
+                                    let target = state
+                                        .order
+                                        .iter()
+                                        .copied()
+                                        .find(|id| state.tabs.get(id).is_some_and(|t| t.workspace == name));
+                                    if let Some(tid) = target {
+                                        switch_tab(&window, &mut state, tid);
+                                    } else {
+                                        create_tab(&window, &mut state, None);
+                                        apply_theme_to_tabs(&state);
+                                    }
+                                    layout_views(&window, &chrome, &mut state);
+                                }
+                            }
                             IpcMessage::Back => {
                                 if let Some(tab) = state.tabs.get(&state.active_id) {
                                     if let Some(wk) = &tab.wk {
@@ -862,6 +1087,54 @@ fn main() {
                                 state.settings.dark_mode = state.dark_mode;
                                 state.settings.save();
                                 apply_theme_to_tabs(&state);
+                            }
+                            IpcMessage::ToggleSplit => {
+                                if state.split_tab_id.is_some() {
+                                    state.split_tab_id = None;
+                                } else {
+                                    let other = state
+                                        .order
+                                        .iter()
+                                        .copied()
+                                        .find(|&id| id != state.active_id);
+                                    if let Some(oid) = other {
+                                        if let Some(t) = state.tabs.get_mut(&oid) {
+                                            if t.sleeping || t.wk.is_none() {
+                                                t.wk = Some(spawn_tab_webview(
+                                                    &window,
+                                                    state.shared_ctx,
+                                                    oid,
+                                                    &t.url,
+                                                    state.settings.background_cpu_limit,
+                                                    state.dark_mode,
+                                                ));
+                                                t.sleeping = false;
+                                            }
+                                        }
+                                        state.split_tab_id = Some(oid);
+                                    } else {
+                                        let left_id = state.active_id;
+                                        create_tab(&window, &mut state, None);
+                                        let right_id = state.active_id;
+                                        state.active_id = left_id;
+                                        state.split_tab_id = Some(right_id);
+                                    }
+                                }
+                                layout_views(&window, &chrome, &mut state);
+                            }
+                            IpcMessage::ToggleCompact => {
+                                state.compact_mode = !state.compact_mode;
+                                layout_views(&window, &chrome, &mut state);
+                            }
+                            IpcMessage::TogglePalette => open_palette(&window, &mut state),
+                            IpcMessage::ClosePalette => {
+                                state.palette_view = None;
+                            }
+                            IpcMessage::PaletteReady => send_palette_data(&state),
+                            IpcMessage::OpenGlance { url } => open_glance(&window, &mut state, &url),
+                            IpcMessage::CloseOverlays => {
+                                state.glance_view = None;
+                                state.palette_view = None;
                             }
                             IpcMessage::OpenSettings => {
                                 open_or_focus_settings(&window, &mut state);
@@ -1095,6 +1368,21 @@ fn main() {
                                     }
                                 }
                                 "sleep_tab" => sleep_inactive_tabs(&mut state, true),
+                                "toggle_split" => {
+                                    let _ = proxy.send_event(UserEvent::Ipc(
+                                        r#"{"type":"toggle_split"}"#.to_string(),
+                                    ));
+                                }
+                                "toggle_compact" => {
+                                    let _ = proxy.send_event(UserEvent::Ipc(
+                                        r#"{"type":"toggle_compact"}"#.to_string(),
+                                    ));
+                                }
+                                "k" => {
+                                    let _ = proxy.send_event(UserEvent::Ipc(
+                                        r#"{"type":"toggle_palette"}"#.to_string(),
+                                    ));
+                                }
                                 "ArrowLeft" => {
                                     if let Some(tab) = state.tabs.get(&state.active_id) {
                                         if let Some(wk) = &tab.wk {

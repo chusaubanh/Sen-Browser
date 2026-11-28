@@ -152,7 +152,11 @@ cargo run --release
 | `Ctrl+L` | Focus & select address bar |
 | `Ctrl+R` / `F5` | Reload active tab |
 | `Ctrl+Tab` | Switch to next tab |
+| `Ctrl+K` | Open **Command Palette** (tabs, bookmarks, commands) |
+| `Ctrl+Shift+V` | Toggle **Split View** (2 tabs side-by-side) |
+| `Ctrl+Shift+C` | Toggle **Compact Mode** (slim 44px bar) |
 | `Ctrl+Shift+S` | Hibernate inactive background tabs (`RAM Lite`) |
+| `Alt+Click` | Open link in **Glance** preview (`Esc` to close) |
 | `Ctrl+,` | Open `sen://settings` |
 | `Alt+Left` / `Alt+Right` | Navigate Back / Forward |
 

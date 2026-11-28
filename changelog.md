@@ -37,10 +37,10 @@
 ## 3. 🔄 Lịch sử chỉnh sửa gần nhất (Recent Edits)
 
 - **2026-11-28 (Phiên hiện tại):**
+  - Tích hợp 5 tính năng lấy cảm hứng từ Zen Browser: **Split View** (`Ctrl+Shift+V`), **Compact Mode** (`Ctrl+Shift+C`), **Workspaces** (`Main` / `Work` / `Dev` kèm Auto-Hibernate khi chuyển), **Glance** (`Alt+Click` xem trước link, `Esc` đóng trả RAM), và **Command Palette** (`Ctrl+K` tìm Tab/Bookmark/Command).
   - Viết lại `README.md` chuẩn repository mã nguồn mở chuyên nghiệp (Hero header, badges, Mermaid architecture, Quick Start, Sync Server API table, Keyboard Shortcuts).
-  - Nâng cấp UX sau đăng nhập trong `src/ui/settings.html` & `src/main.rs` (Profile Card hiển thị Avatar, Email, tên thiết bị, Push/Pull/Sign Out; Vault Viewer xem danh sách mật khẩu & bookmark đã lưu).
-  - Xây dựng **Sen Sync Server** chuẩn production bằng **Rust (`sync-server/`: `axum` + `rusqlite` SQLite + `argon2` Argon2id)** với quản lý thiết bị và version sync.
-  - Sửa lỗi tắt tab làm tắt cả trình duyệt (`WKViewSetParentWindow(null)` + `WKPageClose` + chuyển focus sang tab kế) và loại bỏ chớp đen-trắng khi mở tab mới (`themed_html()`).
+  - Nâng cấp UX sau đăng nhập trong `src/ui/settings.html` & `src/main.rs` (Profile Card + Vault Viewer).
+  - Xây dựng **Sen Sync Server** bằng **Rust (`sync-server/`: `axum` + `rusqlite` SQLite + `argon2` Argon2id)**.
 
 ---
 

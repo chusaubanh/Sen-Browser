@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<style>
+  :root {
+    --bg: #1f1f24;
+    --border: rgba(255, 255, 255, 0.14);
+    --text: #f5f5f7;
+    --muted: #98989f;
+    --accent: #e879a0;
+    --hover: rgba(232, 121, 160, 0.16);
+  }
+  :root.light {
+    --bg: #ffffff;
+    --border: rgba(0, 0, 0, 0.12);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #db2777;
+    --hover: rgba(219, 39, 119, 0.12);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+    border: 1px solid var(--border);
+  }
+  .search-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .search-wrap svg { width: 16px; height: 16px; color: var(--accent); flex-shrink: 0; }
+  input {
+    flex: 1;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: var(--text);
+    font-size: 14.5px;
+  }
+  input::placeholder { color: var(--muted); }
+  .results {
+    height: calc(100% - 48px);
+    overflow-y: auto;
+    padding: 6px;
+  }
+  .item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .item.selected, .item:hover {
+    background: var(--hover);
+  }
+  .item-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 500;
+  }
+  .item-kind {
+    font-size: 11px;
+    color: var(--muted);
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+  <div class="search-wrap">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+    <input id="q" type="text" placeholder="Search tabs, bookmarks, or commands… (Esc to close)" autofocus />
+  </div>
+  <div class="results" id="results"></div>
+
+<script>
+  let __senIpcFrame = null;
+  const send = (msg) => {
+    try {
+      if (!__senIpcFrame) {
+        __senIpcFrame = document.createElement('iframe');
+        __senIpcFrame.style.display = 'none';
+        document.body.appendChild(__senIpcFrame);
+      }
+      __senIpcFrame.src = 'https://sen-ipc.local/?msg=' + encodeURIComponent(JSON.stringify(msg));
+    } catch {}
+  };
+
+  let allItems = [];
+  let filtered = [];
+  let sel = 0;
+
+  const qEl = document.getElementById('q');
+  const resEl = document.getElementById('results');
+
+  const runItem = (item) => {
+    if (!item) return;
+    if (item.action === 'tab') send({ type: 'switch_tab', id: item.tab_id });
+    else if (item.action === 'url') send({ type: 'open_new_tab', url: item.url });
+    else if (item.action === 'cmd') send({ type: item.cmd });
+    send({ type: 'close_palette' });
+  };
+
+  const render = () => {
+    const query = qEl.value.trim().toLowerCase();
+    filtered = allItems.filter(it => !query || it.title.toLowerCase().includes(query) || it.kind.toLowerCase().includes(query));
+    if (sel >= filtered.length) sel = 0;
+    resEl.innerHTML = '';
+    filtered.slice(0, 30).forEach((it, idx) => {
+      const div = document.createElement('div');
+      div.className = 'item' + (idx === sel ? ' selected' : '');
+      div.onclick = () => runItem(it);
+      const t = document.createElement('span');
+      t.className = 'item-title';
+      t.textContent = it.title;
+      const k = document.createElement('span');
+      k.className = 'item-kind';
+      k.textContent = it.kind;
+      div.append(t, k);
+      resEl.appendChild(div);
+    });
+  };
+
+  window.__setPaletteData = (data) => {
+    document.documentElement.classList.toggle('light', !data.dark_mode);
+    allItems = data.items || [];
+    sel = 0;
+    qEl.value = '';
+    qEl.focus();
+    render();
+  };
+
+  qEl.addEventListener('input', () => { sel = 0; render(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      send({ type: 'close_palette' });
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (filtered.length) { sel = (sel + 1) % Math.min(filtered.length, 30); render(); }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (filtered.length) { sel = (sel - 1 + Math.min(filtered.length, 30)) % Math.min(filtered.length, 30); render(); }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runItem(filtered[sel]);
+    }
+  });
+
+  send({ type: 'palette_ready' });
+</script>
+</body>
+</html>

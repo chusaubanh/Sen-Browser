@@ -52,7 +52,44 @@
     height: 82px;
     border-bottom: 1px solid var(--border);
     position: relative;
-    transition: border-color 0.24s ease;
+    transition: border-color 0.24s ease, height 0.18s ease;
+  }
+  .chrome.compact {
+    height: 44px;
+  }
+  .chrome.compact .tabs-row {
+    display: none;
+  }
+  .chrome.compact .nav-row {
+    height: 43px;
+  }
+  .icon-btn.active-toggle {
+    background: var(--accent-ring);
+    color: var(--accent);
+  }
+  .ws-pills {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: 4px;
+    padding: 2px;
+    border-radius: 7px;
+    background: var(--omnibox-bg);
+  }
+  .ws-pill {
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 3px 7px;
+    border-radius: 5px;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .ws-pill.active {
+    background: var(--tab-active);
+    color: var(--accent);
   }
 
   /* Row 1: Safari Unified Toolbar (48px) */
@@ -332,6 +369,7 @@
         <button class="icon-btn" id="fwdBtn" title="Forward (Alt+Right)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
         </button>
+        <div class="ws-pills" id="wsPills"></div>
       </div>
 
       <form class="omnibox" id="urlForm">
@@ -343,6 +381,12 @@
       </form>
 
       <div class="nav-right">
+        <button class="icon-btn" id="splitBtn" title="Split View (Ctrl+Shift+V)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+        </button>
+        <button class="icon-btn" id="compactBtn" title="Compact Mode (Ctrl+Shift+C)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/></svg>
+        </button>
         <button class="pill-btn" id="sleepBtn" title="Sleep inactive tabs (Ctrl+Shift+S)">
           <span id="sleepLabel">RAM Lite</span>
         </button>
@@ -402,6 +446,8 @@
   document.getElementById('fwdBtn').onclick = () => send({ type: 'forward' });
   reloadBtn.onclick = () => send({ type: 'reload' });
   document.getElementById('sleepBtn').onclick = () => send({ type: 'sleep_inactive' });
+  document.getElementById('splitBtn').onclick = () => send({ type: 'toggle_split' });
+  document.getElementById('compactBtn').onclick = () => send({ type: 'toggle_compact' });
   document.getElementById('newTabBtn').onclick = () => send({ type: 'new_tab' });
   adblockBtn.onclick = () => send({ type: 'toggle_adblock' });
   themeBtn.onclick = () => send({ type: 'toggle_theme' });
@@ -431,9 +477,14 @@
     } else if (mod && e.key.toLowerCase() === 'r') {
       e.preventDefault();
       send({ type: 'reload' });
+    } else if (mod && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      send({ type: 'toggle_palette' });
     } else if (mod && e.key === ',') {
       e.preventDefault();
       send({ type: 'open_settings' });
+    } else if (e.key === 'Escape') {
+      send({ type: 'close_overlays' });
     }
   });
 
@@ -444,7 +495,22 @@
 
   window.__renderState = (state) => {
     document.documentElement.classList.toggle('light', !state.dark_mode);
+    document.querySelector('.chrome').classList.toggle('compact', !!state.compact_mode);
+    document.getElementById('splitBtn').classList.toggle('active-toggle', !!state.split_active);
+    document.getElementById('compactBtn').classList.toggle('active-toggle', !!state.compact_mode);
     themeBtn.innerHTML = state.dark_mode ? SVG_MOON : SVG_SUN;
+
+    const wsEl = document.getElementById('wsPills');
+    if (wsEl && state.workspaces) {
+      wsEl.innerHTML = '';
+      for (const ws of state.workspaces) {
+        const b = document.createElement('button');
+        b.className = 'ws-pill' + (ws === state.active_workspace ? ' active' : '');
+        b.textContent = ws;
+        b.onclick = () => send({ type: 'switch_workspace', name: ws });
+        wsEl.appendChild(b);
+      }
+    }
 
     adblockBtn.classList.toggle('off', !state.adblock_enabled);
     adblockLabel.textContent = state.adblock_enabled ? `${state.blocked_count}` : 'Off';

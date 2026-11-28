@@ -130,7 +130,13 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   document.addEventListener('click', (e) => {
     const a = e.target?.closest?.('a[href]');
-    if (a && a.target === '_blank' && a.href && a.href.startsWith('http')) {
+    if (!a || !a.href || !a.href.startsWith('http')) return;
+    if (e.altKey) {
+      e.preventDefault();
+      post({ type: 'open_glance', url: a.href });
+      return;
+    }
+    if (a.target === '_blank') {
       e.preventDefault();
       post({ type: 'open_new_tab', url: a.href });
     }
@@ -138,10 +144,14 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   // --- Keyboard shortcuts forwarding ---
   window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      post({ type: 'close_overlays' });
+      return;
+    }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
-      if (k === 't' || k === 'w' || k === 'l' || k === 'r') {
+      if (k === 't' || k === 'w' || k === 'l' || k === 'r' || k === 'k') {
         e.preventDefault();
         post({ type: 'shortcut', key: k });
         return;
@@ -155,6 +165,16 @@ pub const TAB_INIT_SCRIPT: &str = r#"
     if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       post({ type: 'shortcut', key: 'sleep_tab' });
+      return;
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
+      e.preventDefault();
+      post({ type: 'shortcut', key: 'toggle_split' });
+      return;
+    }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      post({ type: 'shortcut', key: 'toggle_compact' });
       return;
     }
     if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
