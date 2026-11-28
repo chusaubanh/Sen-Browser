@@ -2,6 +2,17 @@
 
 Ngày 28/11/2026
 
+## Bản preview mới nhất
+
+| Hạng mục | Kết quả kiểm tra |
+| --- | --- |
+| Phục hồi phiên | Chạy `Launch-SenBrowser.cmd` trên Windows với hồ sơ tạm có file phiên chính bị cắt giữa chừng. Sen đọc bản dự phòng, mở workspace Work và truy cập đúng URL của tab đã lưu. |
+| Tải tệp | Tab được phục hồi nhận một tệp đính kèm HTTP từ máy chủ cục bộ. Đã chọn đường dẫn trong hộp thoại Save As, đối chiếu từng byte và đọc lại dấu nguồn Internet `ZoneId=3` trên tệp đã lưu. |
+| WebKit | Bản trong dự án và bản cache của WinCairo revision 2388 có cùng SHA-256 toàn bộ runtime theo manifest. Script cài đặt và script đóng gói kiểm tra giá trị này. |
+| Kiểm thử tự động | 23/23 test trình duyệt và 3/3 test máy chủ sync đạt. Bản debug dùng bởi launcher đã build thành công. |
+
+Mục Downloads hiển thị lượt tải của workspace hiện tại trong phiên đang mở. Hai thao tác còn cần kiểm thử trực tiếp là hủy một lượt tải đang truyền và bấm Reload sau khi tiến trình render của tab dừng. Đồng bộ nền giữa hai máy thật và phân phối bản cập nhật có chữ ký vẫn là các hạng mục tiếp theo. Đợt này chỉ tạo bản debug để dùng thử.
+
 Đợt sửa xử lý sáu vấn đề từ review trước và cập nhật giao diện cửa sổ theo ảnh tham chiếu.
 
 ## Các lỗi đã xử lý
@@ -47,6 +58,20 @@ Các luồng cần xác nhận trước khi phát hành gồm khởi động Web
 - Safari ZIP nhập bookmark và mật khẩu ngay trong bộ nhớ. Lịch sử, tiện ích, thẻ thanh toán, OTP và ghi chú mật khẩu nằm ngoài phạm vi nhập hiện tại.
 - Người dùng có thể chọn nơi lưu bản sao `.sen-sync`. Trên máy mới, họ có thể nhập bản sao bằng passphrase cũ hoặc đăng nhập vào cùng Sen Sync Server rồi Pull dữ liệu đã Push.
 - Một bản phát hành dùng tài khoản chung cần địa chỉ HTTPS ổn định và dịch vụ Sen Sync Server đang vận hành. `SEN_SYNC_SERVER_URL` cho phép bản build điền sẵn địa chỉ. Kiểm thử server xác nhận đăng ký ở một thiết bị, đăng nhập tạo token riêng ở thiết bị thứ hai và tải lại bản đồng bộ từ cùng tài khoản.
-- Gói WinCairo đang dùng thiếu chức năng chạy Safari Web Extensions. Bộ biên dịch luật chặn nội dung cũng bị tắt trong DLL này. Các mốc phát triển để Sen trở thành trình duyệt dùng hằng ngày trên Windows được ghi trong README.
+- Gói WinCairo đang dùng thiếu chức năng chạy Safari Web Extensions. Bộ biên dịch luật chặn nội dung cũng bị tắt trong DLL này.
 
 Đợt cập nhật này đạt 15/15 kiểm thử browser và 3/3 kiểm thử sync server. Bản release đã được đóng gói thành `dist/SenBrowser/sen-browser-data-preview.exe`. Một lần chạy trung gian đã hiển thị trình duyệt rồi thoát với lỗi trong `WebKit2.dll`. Mã hiện tại dùng vòng đời đóng cửa sổ của WinCairo để giải phóng WebView. Thao tác chọn tệp và đóng ứng dụng ở bản cuối vẫn cần kiểm tra trực tiếp trên Windows.
+
+## Bản debug có workspace, đồng bộ tab và uBlock Origin Core
+
+- Sen lưu thứ tự tab, workspace hiện hành và trạng thái Split View trên máy. Khi mở lại trình duyệt, các tab ngoài vùng đang xem được tải khi người dùng chọn. Push Sync đưa bản chụp của mỗi thiết bị vào vault mã hóa. Pull Sync tải bản chụp đã lưu và Workspaces mở bản sao bên cạnh phiên đang dùng.
+- Sen Shield dùng uBlock Origin Core `0.1.30` với EasyList và EasyPrivacy cho điều hướng trang và iframe. Các luật fetch, XHR và CSS có sẵn tiếp tục do Sen xử lý. WinCairo chưa chuyển ảnh, stylesheet và các tài nguyên con khác qua uBlock Core.
+- Đã build bản debug cho `Launch-SenBrowser.cmd`. Sen Browser đạt 17/17 test, Sen Sync Server đạt 3/3 test. Worker uBlock trả kết quả đúng với luật chặn, ngoại lệ và phân biệt cùng trang với bên thứ ba. EasyList và EasyPrivacy nạp thành công. Đồng bộ đầu cuối trên hai máy Windows và giao diện chặn quảng cáo trực tiếp vẫn cần xác nhận. Phần cập nhật này mới có trong bản debug cục bộ.
+
+## Kiểm tra cách ly workspace và kết nối MCP
+
+- Trước khi sửa, Sen nhóm tab theo workspace nhưng WebKit vẫn dùng chung kho dữ liệu web. Giờ mỗi workspace dùng một kho riêng cho các tab, Glance và Split View. Main dùng hồ sơ cũ để giữ phiên đăng nhập sẵn có. Tài khoản Sen Sync và vault dùng chung trong ứng dụng.
+- Sen ghi lại thiết bị và workspace nguồn khi mở bản sao đồng bộ. Lần mở tiếp theo dùng lại bản sao đó và thêm các URL mới. Các bản sao tạo trước thay đổi này giữ nguyên vì chưa có mã thiết bị nguồn để đối chiếu.
+- Hai hồ sơ WinCairo được kiểm tra bằng trang loopback. Sau khi một hồ sơ nhận cookie và ghi Local Storage, hồ sơ kia không đọc được hai giá trị này. Kết quả lặp lại sau khi khởi động WebKit trong tiến trình mới.
+- Bộ chuyển MCP đã qua kiểm thử khởi tạo, liệt kê công cụ, gọi công cụ và trả lỗi. Cầu Rust đã kiểm tra token, workspace đang chọn và việc thu hồi quyền. Chưa thử thao tác trên một MCP client cụ thể.
+- Bộ kiểm thử đạt 21/21 cho trình duyệt và 3/3 cho Sen Sync Server.

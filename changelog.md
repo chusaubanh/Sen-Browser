@@ -14,12 +14,13 @@
 - **[DEC-03] Cấu trúc Modular:** Tách biệt rõ `src/main.rs` (event loop & điều phối), `src/engine/` (`webkit_ffi.rs`), `src/features/` (`adblock.rs`, `ram_manager.rs`, `settings.rs`), `src/ui/` (`chrome.html`, `newtab.html`, `settings.html`), `assets/`, và `scripts/`.
 - **[DEC-04] Kênh IPC & Tối ưu RAM:**
   - Kênh IPC JS → Rust dùng `WKPageNavigationClient::decidePolicyForNavigationAction` để chặn điều hướng IPC. WebView nội bộ dùng token riêng và danh sách lệnh theo vai trò. WebView nội dung chỉ gửi tín hiệu trang và thao tác duyệt web có cử chỉ người dùng.
-  - Toàn bộ tab dùng chung 1 `WKContextRef`, giới hạn CPU nền (`background_cpu_limit`, mặc định `0.25`), và tự động **ngủ đông tab nền (Tab Hibernation)** để giải phóng `WKViewRef`.
+  - Các tab dùng chung `WKContextRef` và chọn kho dữ liệu web riêng theo workspace. Giới hạn CPU nền mặc định là `0.25` và tab nền có thể ngủ để giải phóng `WKViewRef`.
 - **[DEC-05] Cấu hình, Vault & Đồng bộ (E2EE):**
   - Lưu cài đặt tại `%APPDATA%\SenBrowser\settings.json` (đồng bộ hai chiều với thanh công cụ).
   - Lưu mật khẩu & bookmark tại `%APPDATA%\SenBrowser\vault.sen` mã hóa **AES-256-GCM + PBKDF2-HMAC-SHA256 (100,000 rounds)**.
   - Hỗ trợ nhập bookmark Chrome/Edge/Brave (JSON/HTML), nhập mật khẩu CSV, đồng bộ qua Sen Sync Server (Rust hoặc Python) và xuất/nhập `.sen-sync`. Thao tác xem, nhập và đồng bộ mở vault bằng passphrase trước khi truy cập dữ liệu đã lưu. Đồng bộ từ xa yêu cầu HTTPS, và server kiểm tra phiên bản trước khi nhận bản ghi mới.
-  - Chặn quảng cáo/tracker 2 tầng bằng `adblock.rs`.
+  - Sen Shield dùng uBlock Origin Core cho điều hướng trang và iframe khi runtime được cài. `adblock.rs` giữ bộ lọc tên miền dự phòng và xử lý fetch, XHR, CSS.
+  - Sen lưu phiên workspace trên máy và dùng kho mã hóa Sen Sync để truyền bản chụp phiên của từng thiết bị.
 
 ---
 
@@ -36,12 +37,19 @@
 ## 3. 🔄 Lịch sử chỉnh sửa gần nhất (Recent Edits)
 
 - **2026-11-28 (Phiên hiện tại):**
+  - Lưu thêm phiên workspace dự phòng. Tab có tiến trình WebKit bị dừng hiển thị trạng thái và có thể mở lại qua nút Reload.
+  - Settings có mục Downloads theo workspace. Sen dùng hộp thoại Save As của Windows và cho phép hủy lượt đang tải.
+  - Cố định WinCairo revision 2388, đối chiếu SHA-256 khi cài và đóng gói. Launcher tự build bản debug trong `target/preview`.
+  - Tách cookie và dữ liệu trang web theo workspace. Bản sao đồng bộ được nhận diện theo thiết bị nguồn và workspace nên lần mở sau chỉ thêm URL mới.
+  - Tích hợp cầu MCP cục bộ. Người dùng cấp quyền cho workspace đang mở rồi có thể ngắt kết nối trong Settings.
+  - Bổ sung tạo workspace, khôi phục phiên khi khởi động và mở bản sao workspace của thiết bị khác sau Push/Pull Sync.
+  - Tích hợp uBlock Origin Core `0.1.30` với EasyList và EasyPrivacy vào bản chạy thử Windows. `scripts/setup-ubo.ps1` cài runtime và cập nhật danh sách lọc.
   - Giới hạn lệnh IPC theo WebView, mở và ghi vault an toàn, render dữ liệu nhập dưới dạng văn bản, kiểm tra phiên bản khi đồng bộ và giữ các tab của Split View trong workspace hiện hành.
   - Tích hợp nút cửa sổ vào thanh công cụ Sen. Thêm chuyển động cho tab, workspace, Compact Mode và Command Palette. Cập nhật các phần tử giao diện theo trạng thái và hỗ trợ giảm chuyển động.
   - Chuyển nhập dữ liệu sang hộp thoại Windows và xử lý file trong Rust. Hỗ trợ bookmark nhiều profile Chromium, CSV/HTML/JSON, ZIP xuất từ Safari và chọn vị trí lưu bản sao `.sen-sync`.
   - Bổ sung địa chỉ mặc định cho máy chủ sync qua `SEN_SYNC_SERVER_URL` và hướng dẫn phục hồi trên máy mới hoặc sau khi cài lại.
   - Tích hợp 5 tính năng lấy cảm hứng từ Zen Browser: **Split View** (`Ctrl+Shift+V`), **Compact Mode** (`Ctrl+Shift+C`), **Workspaces** (`Main` / `Work` / `Dev` kèm Auto-Hibernate khi chuyển), **Glance** (`Alt+Click` xem trước link, `Esc` đóng trả RAM), và **Command Palette** (`Ctrl+K` tìm Tab/Bookmark/Command).
-  - Viết lại `README.md` chuẩn repository mã nguồn mở chuyên nghiệp (Hero header, badges, Mermaid architecture, Quick Start, Sync Server API table, Keyboard Shortcuts).
+  - Viết lại `README.md` với hướng dẫn chạy bản thử Windows, mở workspace đã đồng bộ và cài uBlock Origin Core.
   - Nâng cấp UX sau đăng nhập trong `src/ui/settings.html` & `src/main.rs` (Profile Card + Vault Viewer).
   - Xây dựng **Sen Sync Server** bằng **Rust (`sync-server/`: `axum` + `rusqlite` SQLite + `argon2` Argon2id)**.
 

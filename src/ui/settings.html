@@ -136,6 +136,27 @@
       overflow-wrap: anywhere;
     }
 
+    .workspace-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 2px 0 12px;
+      overflow-wrap: anywhere;
+    }
+
+    #agentConfig {
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 112px;
+      padding: 9px;
+      resize: vertical;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--input-bg);
+      color: var(--text);
+      font: 12px ui-monospace, monospace;
+    }
+
     select,
     input[type="text"] {
       background: var(--input-bg);
@@ -511,6 +532,42 @@
     </div>
 
     <div class="section">
+      <div class="section-title">Downloads</div>
+      <div id="downloadList">No downloads in this workspace this session.</div>
+    </div>
+    <div class="section" id="workspaceManager">
+      <div class="section-title">Workspaces</div>
+      <p class="desc">Each workspace has its own tabs and website sign-ins.</p>
+      <p class="desc" id="temporaryStore" hidden>This workspace is using temporary website storage. Sign-ins may end when you close Sen.</p>
+      <div class="workspace-actions" id="localWorkspaces" aria-label="Local workspaces"></div>
+      <form class="row" id="createWorkspaceForm">
+        <input type="text" id="workspaceName" maxlength="64" required placeholder="Name a workspace" aria-label="New workspace name" />
+        <button type="submit" class="btn primary">Create workspace</button>
+      </form>
+      <div class="row">
+        <div>
+          <div class="label">Tabs from other devices</div>
+          <div class="desc">Push Sync uploads your tabs. Pull Sync makes saved devices available here.</div>
+        </div>
+      </div>
+      <div class="workspace-actions" id="remoteWorkspaces" aria-label="Synced devices"></div>
+      <div class="row">
+        <div>
+          <div class="label">AI agent access</div>
+          <div class="desc" id="agentStatus">Share tabs and page text with a local MCP client.</div>
+        </div>
+        <div class="workspace-actions">
+          <button class="btn" id="enableAgentBtn">Enable access</button>
+          <button class="btn" id="disableAgentBtn" hidden>Disconnect</button>
+        </div>
+      </div>
+      <div id="agentConfigPanel" hidden>
+        <label class="desc" for="agentConfig">Local MCP configuration</label>
+        <textarea id="agentConfig" readonly spellcheck="false" wrap="off"></textarea>
+      </div>
+    </div>
+
+    <div class="section">
       <div class="section-title">Shortcuts</div>
       <div class="row">
         <div class="label">New Tab / Close Tab / Settings</div>
@@ -549,6 +606,88 @@
     };
 
     const toast = document.getElementById('toast');
+    const workspaceManager = document.getElementById('workspaceManager');
+    const workspaceName = document.getElementById('workspaceName');
+    const enableAgent = document.getElementById('enableAgentBtn');
+    const disableAgent = document.getElementById('disableAgentBtn');
+    const agentConfig = document.getElementById('agentConfig');
+    enableAgent.onclick = () => send({ type: 'enable_agent' });
+    disableAgent.onclick = () => send({ type: 'disable_agent' });
+    window.__downloads = transfers => {
+      const list = document.getElementById('downloadList');
+      list.replaceChildren();
+      if (!transfers.length) list.textContent = 'No downloads in this workspace this session.';
+      for (const transfer of transfers) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const details = document.createElement('span');
+        details.style.overflowWrap = 'anywhere';
+        details.textContent = transfer.name + ' · ' + transfer.status + ' · ' + Math.round(transfer.bytes / 1024) + ' KB';
+        row.append(details);
+        if (transfer.status === 'Downloading') {
+          const cancel = document.createElement('button');
+          cancel.className = 'btn';
+          cancel.textContent = 'Cancel';
+          cancel.onclick = () => send({type: 'cancel_download', id: transfer.id});
+          row.append(cancel);
+        }
+        list.append(row);
+      }
+    };
+    window.__updateAgentStatus = (info) => {
+      document.getElementById('temporaryStore').hidden = !info.temporaryStore;
+      const activeGrant = Boolean(info.token);
+      const status = document.getElementById('agentStatus');
+      if (activeGrant) {
+        status.textContent = `Tab and page access is enabled for ${info.sharedWorkspace} until Sen closes or you disconnect.`;
+      } else if (info.sharedWorkspace) {
+        status.textContent = `Access is paused. Select ${info.sharedWorkspace} to resume, or enable access for ${info.activeWorkspace}.`;
+      } else {
+        status.textContent = `Let a local MCP client open HTTPS tabs and read page text in ${info.activeWorkspace}.`;
+      }
+      enableAgent.hidden = activeGrant;
+      disableAgent.hidden = !info.sharedWorkspace;
+      document.getElementById('agentConfigPanel').hidden = !activeGrant;
+      const config = activeGrant ? JSON.stringify({
+        mcpServers: {
+          'sen-browser': {
+            command: 'node',
+            args: [info.scriptPath],
+            env: { SEN_AGENT_PORT: String(info.port), SEN_AGENT_TOKEN: info.token },
+          },
+        },
+      }, null, 2) : '';
+      if (agentConfig.value !== config) agentConfig.value = config;
+    };
+    window.__openWorkspaceManager = () => workspaceManager.scrollIntoView({ block: 'start' });
+    document.getElementById('createWorkspaceForm').onsubmit = event => {
+      event.preventDefault();
+      const name = workspaceName.value.trim();
+      if (name) send({ type: 'create_workspace', name });
+    };
+
+    function updateWorkspaceManager(info) {
+      const local = document.getElementById('localWorkspaces');
+      local.replaceChildren(...info.workspaces.map(name => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = name;
+        button.disabled = name === info.active_workspace;
+        button.onclick = () => send({ type: 'switch_workspace', name });
+        return button;
+      }));
+      const remote = document.getElementById('remoteWorkspaces');
+      remote.replaceChildren(...info.tab_devices.map(device => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = `Open copy from ${device.name || 'Other device'} · ${device.tabs} tabs`;
+        button.title = `${device.workspaces} workspaces`;
+        button.onclick = () => send({ type: 'open_device_session', device_id: device.id });
+        return button;
+      }));
+    }
     let toastTimer = null;
     const showSaved = () => {
       toast.classList.add('show');
@@ -570,6 +709,7 @@
     let syncServerInitialized = false;
     const syncServerInput = document.getElementById('sync_server');
     window.__updateSyncStatus = (info) => {
+      updateWorkspaceManager(info);
       if (!syncServerInitialized) {
         if (!syncServerInput.value && info.default_server_url) {
           syncServerInput.value = info.default_server_url;

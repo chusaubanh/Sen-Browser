@@ -2,6 +2,8 @@
 /sync-server/target/
 /dist/
 /runtime/
+/website/.vercel/
+/website/.env*.local
 /sync_data/
 *.db
 *.log

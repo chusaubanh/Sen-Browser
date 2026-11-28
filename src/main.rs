@@ -1,14 +1,17 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod downloads;
 mod features;
+mod agent_ui;
 #[path = "ui/file_dialog.rs"]
 mod file_dialog;
 
-use engine::{loading_cover::LoadingCover, webkit_ffi};
-use features::{adblock, importer, ram_manager, settings, sync, vault};
+use engine::{loading_cover::LoadingCover, webkit_ffi, workspace_store::WorkspaceStores};
+use features::{adblock, agent, importer, ram_manager, session, settings, sync, ublock, vault};
 use ram_manager::RamManager;
 use settings::{BrowserSettings, SearchEngine};
+use session::{DeviceSession, LocalSession, Session, SessionTab, Workspace};
 use sync::SyncAccount;
 use vault::{EncryptedBlob, VaultData};
 use serde::{Deserialize, Serialize};
@@ -29,7 +32,7 @@ use tao::{
 use webkit_ffi::{
     api, apply_view_placements, focus_hwnd, from_wk_url, to_wk_string, ViewPlacement,
     WKClientBase, WKContextRef, WKFramePolicyListenerRef, WKNavigationActionRef,
-    WKPageNavigationClientV0, WKPageRef, WKTypeRef, WKViewRef,
+    WKPageNavigationClientV0, WKPageRef, WKTypeRef, WKViewRef, WKWebsiteDataStoreRef,
     K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -50,9 +53,13 @@ const IPC_TOKEN_PLACEHOLDER: &str = "__SEN_IPC_TOKEN__";
 
 #[derive(Debug)]
 enum UserEvent {
+    RendererStopped(u64),
+    DownloadsChanged,
     Ipc { view_id: u64, message: IpcMessage, page_url: String },
     AdBlocked,
     ImportFinished(Result<CompletedImport, String>),
+    AgentAction(agent::Request),
+    AgentPage(agent_ui::PageRead, Result<String, String>),
 }
 
 #[derive(Debug, Deserialize, Clone, Copy)]
@@ -99,6 +106,11 @@ enum IpcMessage {
     CloseActiveTab,
     SwitchTab { id: u64 },
     SwitchWorkspace { name: String },
+    OpenWorkspaces,
+    CreateWorkspace { name: String },
+    OpenDeviceSession { device_id: String },
+    EnableAgent,
+    DisableAgent,
     Back,
     Forward,
     Reload,
@@ -114,6 +126,7 @@ enum IpcMessage {
     CloseOverlays,
     OpenSettings,
     RequestSettings,
+    CancelDownload { id: u64 },
     SaveSettings { settings: BrowserSettings },
     ImportBrowserData { kind: ImportKind, passphrase: String },
     SyncRegister { server_url: String, email: String, password: String },
@@ -152,13 +165,15 @@ impl ViewRole {
                 | CloseActiveTab | SwitchTab { .. } | SwitchWorkspace { .. } | Back | Forward
                 | Reload | SleepInactive | ToggleAdblock | ToggleTheme | ToggleSplit
                 | ToggleCompact | TogglePalette | CloseOverlays | OpenSettings | Shortcut { .. }
-                | WindowDrag | WindowMinimize | WindowToggleMaximize | WindowClose),
+                | WindowDrag | WindowMinimize | WindowToggleMaximize | WindowClose | OpenWorkspaces),
             Self::NewTab => matches!(msg, ContentReady | Navigate { .. } | Shortcut { .. } | CloseOverlays),
             Self::Settings => matches!(msg, ContentReady | RequestSettings | SaveSettings { .. }
                 | ImportBrowserData { .. }
                 | SyncRegister { .. } | SyncLogin { .. } | SyncLogout | SyncPush { .. } | SyncPull { .. }
                 | ExportSyncFile { .. } | RequestVaultView { .. }
-                | OpenNewTab { .. } | Shortcut { .. } | CloseOverlays),
+                | OpenNewTab { .. } | Shortcut { .. } | CloseOverlays
+                | CreateWorkspace { .. } | SwitchWorkspace { .. } | OpenDeviceSession { .. }
+                | EnableAgent | DisableAgent | CancelDownload { .. }),
             Self::Palette => matches!(msg, ClosePalette | PaletteReady | SwitchTab { .. } | OpenNewTab { .. }
                 | ToggleSplit | ToggleCompact | SleepInactive | ToggleTheme | OpenSettings),
             Self::Web => matches!(msg, PageMeta { .. } | AdBlocked)
@@ -204,6 +219,8 @@ struct UiState {
 }
 
 struct WebKitViewHandle {
+    scope: usize,
+    crashed: Cell<bool>,
     view: WKViewRef,
     page: WKPageRef,
     hwnd: HWND,
@@ -228,6 +245,7 @@ impl WebKitViewHandle {
 
 impl Drop for WebKitViewHandle {
     fn drop(&mut self) {
+        downloads::unregister(self.page);
         self.loading_cover = None;
         if !self.view.is_null() {
             unsafe {
@@ -257,6 +275,8 @@ struct Tab {
 
 struct BrowserState {
     shared_ctx: WKContextRef,
+    workspace_stores: WorkspaceStores,
+    agent_connection: Option<agent::Connection>,
     tabs: HashMap<u64, Tab>,
     order: Vec<u64>,
     active_id: u64,
@@ -265,6 +285,10 @@ struct BrowserState {
     import_pending: bool,
     workspaces: Vec<String>,
     active_workspace: String,
+    local_session: LocalSession,
+    remote_sessions: Vec<DeviceSession>,
+    session_save_due: Option<Instant>,
+    show_workspace_settings: bool,
     split_tab_id: Option<u64>,
     compact_mode: bool,
     window_maximized: bool,
@@ -287,6 +311,8 @@ impl BrowserState {
         let timeout = settings.sleep_timeout_secs;
         Self {
             shared_ctx,
+            workspace_stores: WorkspaceStores::new(SyncAccount::app_dir().join("workspace-profiles")),
+            agent_connection: None,
             tabs: HashMap::new(),
             order: Vec::new(),
             active_id: 0,
@@ -295,6 +321,10 @@ impl BrowserState {
             import_pending: false,
             workspaces: vec!["Main".to_string(), "Work".to_string(), "Dev".to_string()],
             active_workspace: "Main".to_string(),
+            local_session: LocalSession::load(),
+            remote_sessions: Vec::new(),
+            session_save_due: None,
+            show_workspace_settings: false,
             split_tab_id: None,
             compact_mode: false,
             window_maximized: false,
@@ -314,6 +344,45 @@ impl BrowserState {
 
     fn is_adblock_enabled(&self) -> bool {
         self.adblock_enabled.load(Ordering::Relaxed)
+    }
+
+    fn schedule_session_save(&mut self) {
+        self.session_save_due.get_or_insert_with(|| Instant::now() + std::time::Duration::from_millis(350));
+    }
+
+    fn snapshot_session(&self, include_restored: bool) -> Session {
+        let workspaces = self.workspaces.iter()
+            .filter(|name| include_restored || !self.local_session.is_restored(name))
+            .map(|name| {
+                let tabs: Vec<_> = self.order.iter().filter_map(|id| self.tabs.get(id))
+                    .filter(|tab| &tab.workspace == name && session::allowed_tab_url(&tab.url))
+                    .collect();
+                let active = tabs.iter().position(|tab| tab.id == self.active_id)
+                    .or_else(|| tabs.iter().enumerate().max_by_key(|(index, tab)| (tab.last_active, *index)).map(|(index, _)| index));
+                Workspace {
+                    name: name.clone(),
+                    tabs: tabs.iter().map(|tab| SessionTab { url: tab.url.clone(), title: tab.title.clone() }).collect(),
+                    active_tab: active,
+                    split_tab: tabs.iter().position(|tab| Some(tab.id) == self.split_tab_id),
+                }
+            }).collect();
+        let mut data = Session { workspaces, active_workspace: self.active_workspace.clone() };
+        data.clean();
+        data
+    }
+
+    fn save_local_session(&mut self) {
+        self.session_save_due = None;
+        let current = self.snapshot_session(true);
+        if self.local_session.session == current {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.local_session.session, current);
+        if let Err(error) = self.local_session.save() {
+            self.local_session.session = previous;
+            self.session_save_due = Some(Instant::now() + std::time::Duration::from_secs(3));
+            eprintln!("Could not save the browser session: {error}");
+        }
     }
 
     fn ipc_source(&self, chrome: &WebKitViewHandle, id: u64) -> Option<(ViewRole, Option<u64>)> {
@@ -356,7 +425,9 @@ impl BrowserState {
             })
             .map(|t| TabState {
                 id: t.id,
-                title: t.title.clone(),
+                title: if t.wk.as_ref().is_some_and(|view| view.crashed.get()) {
+                    "Tab stopped · Click Reload".into()
+                } else { t.title.clone() },
                 url: t.url.clone(),
                 favicon: t.favicon.clone(),
                 loading: t.loading,
@@ -382,6 +453,31 @@ impl BrowserState {
             eval_js(chrome.page, &format!("window.__renderState({json});"));
         }
     }
+}
+
+unsafe fn active_page_url(page: WKPageRef) -> String {
+    let url = (api().wk_page_copy_active_url)(page);
+    let value = from_wk_url(url);
+    if !url.is_null() {
+        (api().wk_release)(url);
+    }
+    value
+}
+
+unsafe fn navigation_is_main_frame(action: WKNavigationActionRef) -> bool {
+    let (Some(copy_frame), Some(is_main_frame)) = (
+        api().wk_navigation_action_copy_target_frame_info,
+        api().wk_frame_info_get_is_main_frame,
+    ) else {
+        return true;
+    };
+    let frame = copy_frame(action);
+    if frame.is_null() {
+        return true;
+    }
+    let main = is_main_frame(frame);
+    (api().wk_release)(frame);
+    main
 }
 
 unsafe extern "C" fn on_decide_policy(
@@ -423,12 +519,7 @@ unsafe extern "C" fn on_decide_policy(
                 };
                 if client.role.allows(&message, user_gesture) {
                     let page_url = if matches!(&message, IpcMessage::PageMeta { .. }) {
-                        let url = (api().wk_page_copy_active_url)(page);
-                        let value = from_wk_url(url);
-                        if !url.is_null() {
-                            (api().wk_release)(url);
-                        }
-                        value
+                        active_page_url(page)
                     } else {
                         String::new()
                     };
@@ -453,16 +544,48 @@ unsafe extern "C" fn on_decide_policy(
                 .get()
                 .map(|f| f.load(Ordering::Relaxed))
                 .unwrap_or(true);
-            if enabled && adblock::is_blocked_url(&url_str) {
-                (api().wk_frame_policy_listener_ignore)(listener);
-                if let Some(proxy) = EVENT_PROXY.get() {
-                    let _ = proxy.send_event(UserEvent::AdBlocked);
+            if enabled && web_url(&url_str) {
+                let main_frame = navigation_is_main_frame(navigation_action);
+                let page_url = if main_frame { String::new() } else { active_page_url(page) };
+                let origin_url = if web_url(&page_url) { &page_url } else { &url_str };
+                let blocked = ublock::match_navigation(&url_str, origin_url, main_frame)
+                    .unwrap_or_else(|| adblock::is_blocked_url(&url_str));
+                if blocked {
+                    (api().wk_frame_policy_listener_ignore)(listener);
+                    if let Some(proxy) = EVENT_PROXY.get() {
+                        let _ = proxy.send_event(UserEvent::AdBlocked);
+                    }
+                    return;
                 }
+            }
+            if client.role == ViewRole::Web && (api().should_download)(navigation_action) {
+                (api().download)(listener);
                 return;
             }
         }
     }
     (api().wk_frame_policy_listener_use)(listener);
+}
+
+unsafe extern "C" fn decide_response(_: WKPageRef, response: WKTypeRef, listener: WKFramePolicyListenerRef, _: WKTypeRef, info: *const std::ffi::c_void) {
+    let client = &*info.cast::<ViewClient>();
+    if client.role == ViewRole::Web && !response.is_null() {
+        let http = (api().copy_response)(response);
+        let attachment = !http.is_null() && (api().attachment)(http);
+        if !http.is_null() { (api().wk_release)(http); }
+        if attachment || !(api().can_show)(response) {
+            (api().download)(listener);
+            return;
+        }
+    }
+    (api().wk_frame_policy_listener_use)(listener);
+}
+
+unsafe extern "C" fn process_crashed(_: WKPageRef, info: *const std::ffi::c_void) {
+    let client = &*info.cast::<ViewClient>();
+    if let Some(proxy) = EVENT_PROXY.get() {
+        let _ = proxy.send_event(UserEvent::RendererStopped(client.id));
+    }
 }
 
 fn eval_js(page: WKPageRef, script: &str) {
@@ -572,7 +695,7 @@ fn send_palette_data(state: &BrowserState) {
     let Some(pv) = &state.palette_view else { return };
     let mut items = Vec::new();
     for &id in &state.order {
-        if let Some(t) = state.tabs.get(&id) {
+        if let Some(t) = state.tabs.get(&id).filter(|tab| tab.workspace == state.active_workspace) {
             items.push(PaletteItem {
                 title: t.title.clone(),
                 kind: format!("Tab · {}", t.workspace),
@@ -638,6 +761,7 @@ fn open_palette(window: &Window, state: &mut BrowserState) {
     let pv = create_webkit_view(
         window.hwnd() as HWND,
         state.shared_ctx,
+        std::ptr::null(),
         bounds,
         None,
         ViewRole::Palette,
@@ -662,6 +786,7 @@ fn open_glance(window: &Window, state: &mut BrowserState, url: &str) {
     let gv = create_webkit_view(
         window.hwnd() as HWND,
         state.shared_ctx,
+        state.workspace_stores.store(&state.active_workspace),
         bounds,
         Some(adblock::TAB_INIT_SCRIPT),
         ViewRole::Glance,
@@ -710,6 +835,7 @@ fn layout_views(window: &Window, chrome: &WebKitViewHandle, state: &mut BrowserS
 fn create_webkit_view(
     parent_hwnd: HWND,
     shared_ctx: WKContextRef,
+    store: WKWebsiteDataStoreRef,
     bounds: RECT,
     init_script: Option<&str>,
     role: ViewRole,
@@ -719,6 +845,9 @@ fn create_webkit_view(
     unsafe {
         let cfg = (a.wk_page_configuration_create)();
         (a.wk_page_configuration_set_context)(cfg, shared_ctx);
+        if !store.is_null() {
+            (a.wk_page_configuration_set_website_data_store)(cfg, store);
+        }
         (a.wk_page_configuration_set_background_cpu_limit)(cfg, bg_cpu_limit);
 
         let prefs = (a.wk_preferences_create)();
@@ -755,7 +884,10 @@ fn create_webkit_view(
                 client_info: (&*client as *const ViewClient).cast(),
             },
             decide_policy_for_navigation_action: Some(on_decide_policy),
-            _reserved: [std::ptr::null(); 24],
+            response: Some(decide_response),
+            before_crash: [std::ptr::null(); 13],
+            process_crashed: Some(process_crashed),
+            _reserved: [std::ptr::null(); 9],
         });
         (a.wk_page_set_page_navigation_client)(page, &*nav_client);
 
@@ -763,7 +895,10 @@ fn create_webkit_view(
         (a.wk_release)(prefs);
         (a.wk_release)(cfg);
 
+        if role == ViewRole::Web { downloads::register(page, store as usize); }
         WebKitViewHandle {
+            scope: store as usize,
+            crashed: Cell::new(false),
             view,
             page,
             hwnd,
@@ -786,6 +921,7 @@ fn themed_html(template: &str, dark_mode: bool) -> String {
 fn spawn_tab_webview(
     window: &Window,
     shared_ctx: WKContextRef,
+    store: WKWebsiteDataStoreRef,
     url: &str,
     bg_cpu_limit: f64,
     dark_mode: bool,
@@ -803,6 +939,7 @@ fn spawn_tab_webview(
     let mut wk = create_webkit_view(
         window.hwnd() as HWND,
         shared_ctx,
+        store,
         initial_bounds,
         (role == ViewRole::Web).then_some(adblock::TAB_INIT_SCRIPT),
         role,
@@ -863,6 +1000,7 @@ fn create_tab(window: &Window, state: &mut BrowserState, target: Option<&str>) {
     let wk = spawn_tab_webview(
         window,
         state.shared_ctx,
+        state.workspace_stores.store(&state.active_workspace),
         &initial_url,
         state.settings.background_cpu_limit,
         state.dark_mode,
@@ -905,7 +1043,8 @@ fn switch_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
     if let Some(next) = state.tabs.get_mut(&target_id) {
         next.last_active = Instant::now();
         if next.sleeping || next.wk.is_none() {
-            next.wk = Some(spawn_tab_webview(window, shared_ctx, &next.url, cpu_limit, dark_mode));
+            let store = state.workspace_stores.store(&next.workspace);
+            next.wk = Some(spawn_tab_webview(window, shared_ctx, store, &next.url, cpu_limit, dark_mode));
             next.sleeping = false;
         }
     }
@@ -916,6 +1055,7 @@ fn switch_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
     if state.active_workspace != *target_workspace {
         state.active_workspace.clone_from(target_workspace);
         state.split_tab_id = None;
+        state.glance_view = None;
         hibernate_other_workspaces(state);
     } else if state.split_tab_id == Some(target_id) {
         state.split_tab_id = state.tabs.contains_key(&previous_id).then_some(previous_id);
@@ -1001,7 +1141,8 @@ fn navigate_active(window: &Window, state: &mut BrowserState, raw_url: &str) {
         };
         tab.favicon.clear();
         if !reuse_view {
-            let view = spawn_tab_webview(window, shared_ctx, &url, cpu_limit, dark_mode);
+            let store = state.workspace_stores.store(&tab.workspace);
+            let view = spawn_tab_webview(window, shared_ctx, store, &url, cpu_limit, dark_mode);
             state.retiring_views.extend(tab.wk.replace(view));
             state.focus_after_layout = true;
             tab.sleeping = false;
@@ -1023,8 +1164,155 @@ fn open_or_focus_settings(window: &Window, state: &mut BrowserState) {
     create_tab(window, state, Some(SETTINGS_URL));
 }
 
+fn select_workspace(window: &Window, state: &mut BrowserState, name: String) {
+    if state.active_workspace == name || !state.workspaces.contains(&name) {
+        return;
+    }
+    state.active_workspace = name;
+    state.split_tab_id = None;
+    state.glance_view = None;
+    hibernate_other_workspaces(state);
+    let target = state.order.iter().copied()
+        .filter(|id| state.tabs[id].workspace == state.active_workspace)
+        .max_by_key(|id| (state.tabs[id].last_active, *id));
+    if let Some(id) = target {
+        switch_tab(window, state, id);
+    } else {
+        create_tab(window, state, Some(NEWTAB_URL));
+    }
+}
+
+fn insert_session_workspace(state: &mut BrowserState, name: &str, workspace: Workspace)
+    -> (Option<u64>, Option<u64>)
+{
+    let first = state.next_id;
+    let count = workspace.tabs.len();
+    let active = workspace.active_tab.filter(|index| *index < count);
+    let split = workspace.split_tab.filter(|index| *index < count);
+    let now = Instant::now();
+    let inactive = now.checked_sub(std::time::Duration::from_secs(1)).unwrap_or(now);
+    for (index, tab) in workspace.tabs.into_iter().enumerate() {
+        let id = state.next_id;
+        state.next_id += 1;
+        state.order.push(id);
+        state.tabs.insert(id, Tab {
+            id,
+            workspace: name.to_string(),
+            title: if tab.title.is_empty() { tab.url.clone() } else { tab.title },
+            url: tab.url,
+            favicon: String::new(),
+            loading: false,
+            sleeping: true,
+            last_active: if Some(index) == active { now } else { inactive },
+            wk: None,
+        });
+    }
+    (active.map(|index| first + index as u64), split.map(|index| first + index as u64))
+}
+
+fn activate_session_tabs(window: &Window, state: &mut BrowserState, active: Option<u64>, split: Option<u64>) {
+    if let Some(id) = active {
+        switch_tab(window, state, id);
+    } else {
+        create_tab(window, state, Some(NEWTAB_URL));
+    }
+    if let Some(tab) = split.and_then(|id| state.tabs.get_mut(&id)) {
+        tab.wk = Some(spawn_tab_webview(
+            window, state.shared_ctx, state.workspace_stores.store(&tab.workspace), &tab.url,
+            state.settings.background_cpu_limit, state.dark_mode,
+        ));
+        tab.sleeping = false;
+        state.split_tab_id = Some(tab.id);
+    }
+}
+
+fn restore_local_session(window: &Window, state: &mut BrowserState) {
+    let saved = state.local_session.session.clone();
+    if saved.workspaces.is_empty() {
+        create_tab(window, state, None);
+        state.schedule_session_save();
+        return;
+    }
+    state.workspaces = saved.workspaces.iter().map(|ws| ws.name.clone()).collect();
+    state.active_workspace = saved.active_workspace;
+    let mut active_tabs = (None, None);
+    for workspace in saved.workspaces {
+        let name = workspace.name.clone();
+        let tabs = insert_session_workspace(state, &name, workspace);
+        if name == state.active_workspace {
+            active_tabs = tabs;
+        }
+    }
+    activate_session_tabs(window, state, active_tabs.0, active_tabs.1);
+}
+
+fn open_device_session(window: &Window, state: &mut BrowserState, id: &str) -> Result<String, String> {
+    let device = state.remote_sessions.iter().find(|device| device.id == id)
+        .cloned().ok_or("Pull Sync to load this device's current tabs")?;
+    let device_name = if device.name.is_empty() { "Other device" } else { &device.name };
+    let copies = device.session.workspaces.into_iter().map(|workspace| {
+        let base = format!("{} · {device_name}", workspace.name);
+        let existing = state.local_session.source_copy(id, &workspace.name).map(str::to_owned);
+        (workspace, base, existing)
+    }).collect::<Vec<_>>();
+    let additions = copies.iter().filter(|(_, _, existing)| existing.is_none()).count();
+    if state.workspaces.len() + additions > session::MAX_WORKSPACES {
+        return Err("This copy would exceed the workspace limit".into());
+    }
+    let mut destination = None;
+    for (mut workspace, base, existing) in copies {
+        let is_active = workspace.name == device.session.active_workspace;
+        let source = session::WorkspaceSource { device_id: id.to_owned(), workspace: workspace.name.clone() };
+        if let Some(name) = existing {
+            let present = state.tabs.values().filter(|tab| tab.workspace == name)
+                .map(|tab| tab.url.clone()).collect::<std::collections::HashSet<_>>();
+            workspace.retain_new_web_tabs(present);
+            insert_session_workspace(state, &name, workspace);
+            if is_active || destination.is_none() {
+                destination = Some((name, None));
+            }
+            continue;
+        }
+        let mut suffix = 1;
+        let name = loop {
+            let tail = if suffix == 1 { String::new() } else { format!(" ({suffix})") };
+            let prefix: String = base.chars().take(session::MAX_WORKSPACE_NAME - tail.len()).collect();
+            let candidate = format!("{prefix}{tail}");
+            if !state.workspaces.iter().any(|name| name.to_lowercase() == candidate.to_lowercase()) {
+                break candidate;
+            }
+            suffix += 1;
+        };
+        let tabs = insert_session_workspace(state, &name, workspace);
+        state.workspaces.push(name.clone());
+        state.local_session.workspace_sources.insert(name.clone(), source);
+        if is_active || destination.is_none() {
+            destination = Some((name, Some(tabs)));
+        }
+    }
+    let (name, tabs) = destination.ok_or("This device has no saved workspaces")?;
+    if let Some((active, split)) = tabs {
+        state.active_workspace = name;
+        state.split_tab_id = None;
+        state.glance_view = None;
+        hibernate_other_workspaces(state);
+        activate_session_tabs(window, state, active, split);
+    } else {
+        select_workspace(window, state, name);
+    }
+    Ok(format!("Opened workspaces from {device_name}"))
+}
+
 #[derive(Serialize)]
-struct SyncStatusPayload {
+struct DeviceSessionInfo<'a> {
+    id: &'a str,
+    name: &'a str,
+    workspaces: usize,
+    tabs: usize,
+}
+
+#[derive(Serialize)]
+struct SyncStatusPayload<'a> {
     cred_count: usize,
     bm_count: usize,
     account_email: String,
@@ -1033,6 +1321,9 @@ struct SyncStatusPayload {
     device_name: String,
     toast: Option<String>,
     is_error: bool,
+    workspaces: &'a [String],
+    active_workspace: &'a str,
+    tab_devices: Vec<DeviceSessionInfo<'a>>,
 }
 
 fn send_sync_status(state: &BrowserState, toast: Option<String>, is_error: bool) {
@@ -1049,14 +1340,43 @@ fn send_sync_status(state: &BrowserState, toast: Option<String>, is_error: bool)
             .unwrap_or_else(sync::current_device_name),
         toast,
         is_error,
+        workspaces: &state.workspaces,
+        active_workspace: &state.active_workspace,
+        tab_devices: state.remote_sessions.iter().filter(|device| device.id != state.local_session.device_id)
+            .map(|device| DeviceSessionInfo {
+                id: &device.id,
+                name: &device.name,
+                workspaces: device.session.workspaces.len(),
+                tabs: device.session.workspaces.iter().map(|workspace| workspace.tabs.len()).sum(),
+            }).collect(),
     };
     if let Ok(json) = serde_json::to_string(&payload) {
         let js = format!("window.__updateSyncStatus && window.__updateSyncStatus({json});");
         for tab in state.tabs.values() {
             if let Some(wk) = tab.wk.as_ref().filter(|wk| wk.client.role == ViewRole::Settings) {
                 eval_js(wk.page, &js);
+                let connection = state.agent_connection.as_ref();
+                let applies = connection.filter(|grant| {
+                    grant.workspace == tab.workspace && tab.workspace == state.active_workspace
+                });
+                let agent = serde_json::json!({
+                    "activeWorkspace": state.active_workspace,
+                    "sharedWorkspace": connection.map(|grant| grant.workspace.as_str()),
+                    "port": applies.map(|grant| grant.port),
+                    "token": applies.map(|grant| grant.token.as_str()),
+                    "scriptPath": applies.map(|_| agent_ui::adapter_path()),
+                    "temporaryStore": state.workspace_stores.is_ephemeral(&tab.workspace),
+                });
+                eval_js(wk.page, &format!("window.__updateAgentStatus?.({agent});"));
             }
         }
+    }
+}
+
+fn update_download_views(state: &BrowserState) {
+    for view in state.tabs.values().filter_map(|tab| tab.wk.as_ref()).filter(|v| v.client.role == ViewRole::Settings) {
+        let rows = downloads::rows(view.scope);
+        eval_js(view.page, &format!("window.__downloads?.({rows});"));
     }
 }
 
@@ -1211,6 +1531,7 @@ fn build_lotus_window_icon() -> Option<tao::window::Icon> {
 }
 
 fn main() {
+    ublock::start();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
     let _ = EVENT_PROXY.set(proxy.clone());
@@ -1231,10 +1552,12 @@ fn main() {
         .build(&event_loop)
         .expect("Failed to create window");
     let shared_ctx = unsafe { (api().wk_context_create)() };
+    downloads::install(shared_ctx, window.hwnd() as HWND);
 
     let chrome = create_webkit_view(
         window.hwnd() as HWND,
         shared_ctx,
+        std::ptr::null(),
         chrome_bounds(&window),
         None,
         ViewRole::Chrome,
@@ -1243,7 +1566,7 @@ fn main() {
     load_html(&chrome, CHROME_HTML);
 
     let mut state = BrowserState::new(shared_ctx, adblock_flag, loaded_settings);
-    create_tab(&window, &mut state, None);
+    restore_local_session(&window, &mut state);
     apply_theme_to_tabs(&state);
     layout_views(&window, &chrome, &mut state);
     window.set_visible(true);
@@ -1254,6 +1577,10 @@ fn main() {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_secs(30));
+
+        if state.session_save_due.is_some_and(|due| Instant::now() >= due) {
+            state.save_local_session();
+        }
 
         if last_ram_check.elapsed().as_secs() >= 30 {
             last_ram_check = Instant::now();
@@ -1268,6 +1595,7 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
+                state.save_local_session();
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
@@ -1284,6 +1612,15 @@ fn main() {
             Event::UserEvent(user_event) => match user_event {
                 UserEvent::Ipc { view_id, message, page_url } => {
                     if let Some((role, tab_id)) = state.ipc_source(&chrome, view_id) {
+                        let inactive_source = tab_id.and_then(|id| state.tabs.get(&id))
+                            .is_some_and(|tab| tab.workspace != state.active_workspace);
+                        if inactive_source && matches!(&message, IpcMessage::Navigate { .. }
+                            | IpcMessage::OpenNewTab { .. } | IpcMessage::OpenGlance { .. }
+                            | IpcMessage::Shortcut { .. } | IpcMessage::CreateWorkspace { .. }
+                            | IpcMessage::SwitchWorkspace { .. } | IpcMessage::OpenDeviceSession { .. })
+                        {
+                            return;
+                        }
                         if role == ViewRole::Palette && !matches!(&message, IpcMessage::PaletteReady) {
                             state.palette_view = None;
                             focus_active_tab(&state);
@@ -1304,6 +1641,12 @@ fn main() {
                             other => other,
                         };
                         let previous_theme = state.dark_mode;
+                        let updates_session = matches!(&msg,
+                            IpcMessage::Navigate { .. } | IpcMessage::NewTab | IpcMessage::OpenNewTab { .. }
+                            | IpcMessage::CloseTab { .. } | IpcMessage::CloseActiveTab
+                            | IpcMessage::SwitchTab { .. } | IpcMessage::SwitchWorkspace { .. }
+                            | IpcMessage::CreateWorkspace { .. } | IpcMessage::OpenDeviceSession { .. }
+                            | IpcMessage::ToggleSplit);
                         match msg {
                             IpcMessage::UiReady => {}
                             IpcMessage::ContentReady => {
@@ -1323,6 +1666,7 @@ fn main() {
                             IpcMessage::WindowMinimize => window.set_minimized(true),
                             IpcMessage::WindowToggleMaximize => window.set_maximized(!window.is_maximized()),
                             IpcMessage::WindowClose => {
+                                state.save_local_session();
                                 *control_flow = ControlFlow::Exit;
                                 return;
                             }
@@ -1358,23 +1702,39 @@ fn main() {
                                 layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::SwitchWorkspace { name } => {
-                                if state.active_workspace != name && state.workspaces.contains(&name) {
-                                    state.active_workspace = name.clone();
-                                    state.split_tab_id = None;
-                                    hibernate_other_workspaces(&mut state);
-                                    let target = state
-                                        .order
-                                        .iter()
-                                        .copied()
-                                        .find(|id| state.tabs.get(id).is_some_and(|t| t.workspace == name));
-                                    if let Some(tid) = target {
-                                        switch_tab(&window, &mut state, tid);
-                                    } else {
-                                        create_tab(&window, &mut state, None);
-                                        apply_theme_to_tabs(&state);
-                                    }
-                                    layout_views(&window, &chrome, &mut state);
+                                select_workspace(&window, &mut state, name);
+                                layout_views(&window, &chrome, &mut state);
+                                send_sync_status(&state, None, false);
+                            }
+                            IpcMessage::OpenWorkspaces => {
+                                state.show_workspace_settings = true;
+                                open_or_focus_settings(&window, &mut state);
+                                layout_views(&window, &chrome, &mut state);
+                                send_sync_status(&state, None, false);
+                                if let Some(view) = state.tabs.get(&state.active_id).and_then(|tab| tab.wk.as_ref()) {
+                                    eval_js(view.page, "window.__openWorkspaceManager?.();");
                                 }
+                            }
+                            IpcMessage::CreateWorkspace { name } => {
+                                let name = name.trim().to_string();
+                                let result = if !session::valid_workspace_name(&name) {
+                                    Err("Enter a workspace name of 1 to 64 characters".to_string())
+                                } else if state.workspaces.iter().any(|ws| ws.to_lowercase() == name.to_lowercase()) {
+                                    Err("A workspace with this name already exists".to_string())
+                                } else if state.workspaces.len() >= session::MAX_WORKSPACES {
+                                    Err("Workspace limit reached".to_string())
+                                } else {
+                                    state.workspaces.push(name.clone());
+                                    select_workspace(&window, &mut state, name.clone());
+                                    layout_views(&window, &chrome, &mut state);
+                                    Ok(format!("Opened workspace {name}"))
+                                };
+                                report_sync_result(&state, result);
+                            }
+                            IpcMessage::OpenDeviceSession { device_id } => {
+                                let result = open_device_session(&window, &mut state, &device_id);
+                                layout_views(&window, &chrome, &mut state);
+                                report_sync_result(&state, result);
                             }
                             IpcMessage::Back => {
                                 if let Some(tab) = state.tabs.get(&state.active_id) {
@@ -1391,8 +1751,15 @@ fn main() {
                                 }
                             }
                             IpcMessage::Reload => {
-                                if let Some(tab) = state.tabs.get(&state.active_id) {
-                                    if let Some(wk) = &tab.wk {
+                                if let Some(tab) = state.tabs.get_mut(&state.active_id) {
+                                    if tab.wk.as_ref().is_some_and(|view| view.crashed.get()) {
+                                        let store = state.workspace_stores.store(&tab.workspace);
+                                        let replacement = spawn_tab_webview(&window, state.shared_ctx, store, &tab.url,
+                                            state.settings.background_cpu_limit, state.dark_mode);
+                                        state.retiring_views.extend(tab.wk.replace(replacement));
+                                        state.focus_after_layout = true;
+                                        layout_views(&window, &chrome, &mut state);
+                                    } else if let Some(wk) = &tab.wk {
                                         unsafe { (api().wk_page_reload)(wk.page) };
                                     }
                                 }
@@ -1429,6 +1796,7 @@ fn main() {
                                                 t.wk = Some(spawn_tab_webview(
                                                     &window,
                                                     state.shared_ctx,
+                                                    state.workspace_stores.store(&t.workspace),
                                                     &t.url,
                                                     state.settings.background_cpu_limit,
                                                     state.dark_mode,
@@ -1475,8 +1843,38 @@ fn main() {
                                 layout_views(&window, &chrome, &mut state);
                             }
                             IpcMessage::RequestSettings => {
+                                update_download_views(&state);
                                 sync_settings_tabs(&state);
                                 send_sync_status(&state, None, false);
+                                if std::mem::take(&mut state.show_workspace_settings) {
+                                    if let Some(view) = tab_id.and_then(|id| state.tabs.get(&id)).and_then(|tab| tab.wk.as_ref()) {
+                                        eval_js(view.page, "window.__openWorkspaceManager?.();");
+                                    }
+                                }
+                            }
+                            IpcMessage::EnableAgent => {
+                                if tab_id == Some(state.active_id) {
+                                    match agent_ui::start(state.active_workspace.clone(), proxy.clone()) {
+                                        Ok(connection) => {
+                                            state.agent_connection = Some(connection);
+                                            send_sync_status(&state, None, false);
+                                        }
+                                        Err(error) => send_sync_status(&state, Some(format!("Cannot start local agent access: {error}")), true),
+                                    }
+                                }
+                            }
+                            IpcMessage::CancelDownload { id } => {
+                                if tab_id == Some(state.active_id) {
+                                    if let Some(view) = state.tabs.get(&state.active_id).and_then(|tab| tab.wk.as_ref()) {
+                                        downloads::cancel(view.scope, id);
+                                    }
+                                }
+                            }
+                            IpcMessage::DisableAgent => {
+                                if tab_id == Some(state.active_id) {
+                                    state.agent_connection = None;
+                                    send_sync_status(&state, None, false);
+                                }
                             }
                             IpcMessage::SaveSettings { settings: new_cfg } => {
                                 if let Err(error) = apply_settings(&mut state, new_cfg) {
@@ -1521,6 +1919,7 @@ fn main() {
                                 match sync::register_account(&server_url, &email, &password) {
                                     Ok(acct) => {
                                         state.account = Some(acct);
+                                        state.remote_sessions.clear();
                                         send_sync_status(&state, Some("Account registered & signed in".to_string()), false);
                                     }
                                     Err(e) => send_sync_status(&state, Some(e), true),
@@ -1530,6 +1929,7 @@ fn main() {
                                 match sync::login_account(&server_url, &email, &password) {
                                     Ok(acct) => {
                                         state.account = Some(acct);
+                                        state.remote_sessions.clear();
                                         send_sync_status(&state, Some("Signed in to Sen Account".to_string()), false);
                                     }
                                     Err(e) => send_sync_status(&state, Some(e), true),
@@ -1538,6 +1938,7 @@ fn main() {
                             IpcMessage::SyncLogout => {
                                 SyncAccount::clear();
                                 state.account = None;
+                                state.remote_sessions.clear();
                                 send_sync_status(&state, Some("Signed out".to_string()), false);
                             }
                             IpcMessage::SyncPush { passphrase } => {
@@ -1546,6 +1947,14 @@ fn main() {
                                     // Check the local vault before contacting the server.
                                     let local = VaultData::open(&passphrase)?;
                                     let (version, remote) = pull_remote_vault(&account, &passphrase)?;
+                                    let mut device_sessions = remote.as_ref().map(|data| data.tab_sessions.clone()).unwrap_or_default();
+                                    session::publish_device(&mut device_sessions, DeviceSession {
+                                        id: state.local_session.device_id.clone(),
+                                        name: account.device_name.clone(),
+                                        saved_at: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                                            .map(|elapsed| elapsed.as_secs()).unwrap_or_default(),
+                                        session: state.snapshot_session(false),
+                                    });
                                     let remote_settings = remote.as_ref().and_then(|data| data.settings.clone());
                                     let preserve_settings = remote_settings.as_ref().is_some_and(|remote| {
                                         remote != &state.settings && account.settings_version != Some(version)
@@ -1558,8 +1967,11 @@ fn main() {
                                         }
                                     };
                                     data.settings = if preserve_settings { remote_settings } else { Some(state.settings.clone()) };
+                                    data.tab_sessions = device_sessions;
+
                                     let blob = vault::encrypt_vault(&data, &passphrase)?;
                                     sync::push_sync_blob(&account, &blob, version)?;
+                                    state.remote_sessions = data.tab_sessions;
                                     if preserve_settings {
                                         return Ok("Vault synced. Newer server settings were kept; pull before publishing local settings.".to_string());
                                     }
@@ -1567,7 +1979,7 @@ fn main() {
                                         account.settings_version = version.checked_add(1);
                                         account.save();
                                     }
-                                    Ok("Encrypted sync pushed to server".to_string())
+                                    Ok("Encrypted vault, tabs and workspaces uploaded".to_string())
                                 })();
                                 report_sync_result(&state, result);
                             }
@@ -1577,6 +1989,8 @@ fn main() {
                                     let (version, pulled) = pull_remote_vault(account, &passphrase)?;
                                     let pulled = pulled.ok_or("No sync data yet".to_string())?;
                                     let config = pulled.settings.clone();
+                                    let mut devices = pulled.tab_sessions.clone();
+                                    session::clean_devices(&mut devices);
                                     let (_, (c, b)) = state.merge_vault(&passphrase, pulled)?;
                                     if let Some(config) = config {
                                         apply_settings(&mut state, config)?;
@@ -1585,7 +1999,8 @@ fn main() {
                                         account.settings_version = Some(version);
                                         account.save();
                                     }
-                                    Ok(format!("Pulled {c} passwords, {b} bookmarks"))
+                                    state.remote_sessions = devices;
+                                    Ok(format!("Pulled {c} passwords, {b} bookmarks. Open other devices’ tabs in Workspaces."))
                                 })();
                                 report_sync_result(&state, result);
                             }
@@ -1624,12 +2039,16 @@ fn main() {
                             IpcMessage::PageMeta { title, favicon, loading } => {
                                 if let Some(tab) = tab_id.and_then(|id| state.tabs.get_mut(&id)) {
                                     if web_url(&page_url) || page_url.starts_with("file://") {
+                                        let changed = tab.url != page_url || (!title.is_empty() && tab.title != title);
                                         tab.url = page_url;
                                         if !title.is_empty() {
                                             tab.title = title;
                                         }
                                         tab.favicon = if web_url(&favicon) { favicon } else { String::new() };
                                         tab.loading = loading;
+                                        if changed {
+                                            state.schedule_session_save();
+                                        }
                                     }
                                 }
                             }
@@ -1654,6 +2073,7 @@ fn main() {
                                     if let Some(next) = next {
                                         switch_tab(&window, &mut state, next);
                                         layout_views(&window, &chrome, &mut state);
+                                        state.schedule_session_save();
                                     }
                                 }
                                 _ => {}
@@ -1661,6 +2081,9 @@ fn main() {
                         }
                         if state.dark_mode != previous_theme {
                             window.set_theme(Some(if state.dark_mode { Theme::Dark } else { Theme::Light }));
+                        }
+                        if updates_session {
+                            state.schedule_session_save();
                         }
                         state.sync_ui(&chrome);
                     }
@@ -1679,12 +2102,39 @@ fn main() {
                     report_import(&state, result);
                     state.sync_ui(&chrome);
                 }
+                UserEvent::AgentAction(request) => {
+                    if agent_ui::handle(&window, &mut state, request) {
+                        apply_theme_to_tabs(&state);
+                        layout_views(&window, &chrome, &mut state);
+                        state.schedule_session_save();
+                        state.sync_ui(&chrome);
+                    }
+                }
+                UserEvent::AgentPage(read, text) => agent_ui::finish_read(&state, read, text),
+                UserEvent::DownloadsChanged => update_download_views(&state),
+                UserEvent::RendererStopped(id) => {
+                    if chrome.client.id == id {
+                        load_html(&chrome, CHROME_HTML);
+                    } else {
+                        for tab in state.tabs.values_mut() {
+                            if let Some(view) = tab.wk.as_ref().filter(|view| view.client.id == id) {
+                                view.crashed.set(true);
+                                tab.loading = false;
+                            }
+                        }
+                    }
+                    state.save_local_session();
+                    state.sync_ui(&chrome);
+                }
                 UserEvent::AdBlocked => {
                     state.blocked_count += 1;
                     state.sync_ui(&chrome);
                 }
             },
             _ => {}
+        }
+        if let (Some(due), ControlFlow::WaitUntil(wake)) = (state.session_save_due, &mut *control_flow) {
+            *wake = (*wake).min(due);
         }
     });
 }

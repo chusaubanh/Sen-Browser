@@ -1,0 +1,7 @@
+{
+  "name": "sen-ubo-worker",
+  "private": true,
+  "dependencies": {
+    "@gorhill/ubo-core": "0.1.30"
+  }
+}

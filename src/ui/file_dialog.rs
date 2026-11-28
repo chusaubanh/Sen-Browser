@@ -8,7 +8,11 @@ use windows_sys::Win32::UI::Controls::Dialogs::{
 };
 
 pub fn open_file(owner: HWND, filter: &str) -> Result<Option<PathBuf>, String> {
-    select_file(owner, filter, None)
+    select_file(owner, filter, None, None)
+}
+
+pub fn save_download(owner: HWND, filename: &str) -> Result<Option<PathBuf>, String> {
+    select_file(owner, "All files\0*.*\0\0", Some(filename), None)
 }
 
 pub fn save_backup(owner: HWND) -> Result<Option<PathBuf>, String> {
@@ -16,6 +20,7 @@ pub fn save_backup(owner: HWND) -> Result<Option<PathBuf>, String> {
         owner,
         "Encrypted Sen backup\0*.sen-sync\0\0",
         Some("backup.sen-sync"),
+        Some("sen-sync"),
     )
 }
 
@@ -23,10 +28,11 @@ fn select_file(
     owner: HWND,
     filter: &str,
     filename: Option<&str>,
+    default_extension: Option<&str>,
 ) -> Result<Option<PathBuf>, String> {
     let mut path = vec![0u16; 32_768];
     let filter: Vec<u16> = filter.encode_utf16().collect();
-    let extension: Vec<u16> = "sen-sync\0".encode_utf16().collect();
+    let extension = default_extension.map(|s| s.encode_utf16().chain(Some(0)).collect::<Vec<_>>());
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
     dialog.hwndOwner = owner;
@@ -39,7 +45,9 @@ fn select_file(
         for (unit, ch) in path.iter_mut().zip(filename.encode_utf16()) {
             *unit = ch;
         }
-        dialog.lpstrDefExt = extension.as_ptr();
+        if let Some(extension) = &extension {
+            dialog.lpstrDefExt = extension.as_ptr();
+        }
         dialog.Flags |= OFN_OVERWRITEPROMPT;
         unsafe { GetSaveFileNameW(&mut dialog) }
     } else {

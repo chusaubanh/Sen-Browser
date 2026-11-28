@@ -1,6 +1,9 @@
 pub mod adblock;
+pub mod agent;
 pub mod importer;
 pub mod ram_manager;
 pub mod settings;
+pub mod session;
 pub mod sync;
+pub mod ublock;
 pub mod vault;

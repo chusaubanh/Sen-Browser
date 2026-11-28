@@ -10,7 +10,7 @@ use sha2::Sha256;
 use std::path::PathBuf;
 use std::{fs, io::Write, os::windows::fs::OpenOptionsExt, path::Path};
 
-use crate::features::settings::BrowserSettings;
+use crate::features::{session::DeviceSession, settings::BrowserSettings};
 
 const PBKDF2_ROUNDS: u32 = 100_000;
 
@@ -34,6 +34,8 @@ pub struct VaultData {
     pub credentials: Vec<SavedCredential>,
     pub bookmarks: Vec<Bookmark>,
     pub settings: Option<BrowserSettings>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tab_sessions: Vec<DeviceSession>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,19 +179,23 @@ impl VaultData {
 
 pub fn write_encrypted_file(path: &Path, blob: &EncryptedBlob) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(blob).map_err(|e| e.to_string())?;
+    write_atomic(path, &json).map_err(|e| format!("Cannot save encrypted file: {e}"))
+}
+
+pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
     let temp_path = path.with_extension(format!("{:032x}.tmp", rand::random::<u128>()));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp_path)
-        .map_err(|e| format!("Cannot create encrypted file: {e}"))?;
-    let result = file.write_all(&json).and_then(|()| file.sync_all());
+        .map_err(|e| e.to_string())?;
+    let result = file.write_all(data).and_then(|()| file.sync_all());
     drop(file);
     let result = result.and_then(|()| fs::rename(&temp_path, path));
     if result.is_err() {
         let _ = fs::remove_file(&temp_path);
     }
-    result.map_err(|e| format!("Cannot save encrypted file: {e}"))
+    result.map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

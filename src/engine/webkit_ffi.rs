@@ -16,6 +16,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub type WKTypeRef = *const c_void;
 pub type WKContextRef = *const c_void;
 pub type WKPageConfigurationRef = *const c_void;
+pub type WKWebsiteDataStoreRef = *const c_void;
+type WKWebsiteDataStoreConfigurationRef = *const c_void;
+type WebsiteDataPathSetter = unsafe extern "C" fn(WKWebsiteDataStoreConfigurationRef, WKStringRef);
 pub type WKPreferencesRef = *const c_void;
 pub type WKUserContentControllerRef = *const c_void;
 pub type WKUserScriptRef = *const c_void;
@@ -24,6 +27,7 @@ pub type WKPageRef = *const c_void;
 pub type WKStringRef = *const c_void;
 pub type WKURLRef = *const c_void;
 pub type WKNavigationActionRef = *const c_void;
+pub type WKFrameInfoRef = *const c_void;
 pub type WKFramePolicyListenerRef = *const c_void;
 pub type WKURLRequestRef = *const c_void;
 pub type WKScriptMessageRef = *const c_void;
@@ -61,16 +65,35 @@ pub struct WKPageNavigationClientV0 {
             client_info: *const c_void,
         ),
     >,
-    // Padding for remaining optional function pointers in WKPageNavigationClientV0..V3
-    pub _reserved: [*const c_void; 24],
+    pub response: Option<unsafe extern "C" fn(WKPageRef, WKTypeRef, WKFramePolicyListenerRef, WKTypeRef, *const c_void)>,
+    pub before_crash: [*const c_void; 13],
+    pub process_crashed: Option<unsafe extern "C" fn(WKPageRef, *const c_void)>,
+    pub _reserved: [*const c_void; 9],
 }
 
 pub struct WebKitApi {
+    pub set_download_client: unsafe extern "C" fn(WKContextRef, *const crate::downloads::DownloadClient),
+    pub download_page: unsafe extern "C" fn(WKTypeRef) -> WKPageRef,
+    pub cancel_download: unsafe extern "C" fn(WKTypeRef, *const c_void, unsafe extern "C" fn(WKTypeRef, *const c_void)),
+    pub retain: unsafe extern "C" fn(WKTypeRef) -> WKTypeRef,
+    pub should_download: unsafe extern "C" fn(WKNavigationActionRef) -> bool,
+    pub copy_response: unsafe extern "C" fn(WKTypeRef) -> WKTypeRef,
+    pub attachment: unsafe extern "C" fn(WKTypeRef) -> bool,
+    pub can_show: unsafe extern "C" fn(WKTypeRef) -> bool,
+    pub download: unsafe extern "C" fn(WKFramePolicyListenerRef),
     _lib: Library,
     pub wk_context_create: unsafe extern "C" fn() -> WKContextRef,
     pub wk_page_configuration_create: unsafe extern "C" fn() -> WKPageConfigurationRef,
     pub wk_page_configuration_set_context:
         unsafe extern "C" fn(WKPageConfigurationRef, WKContextRef),
+    pub wk_page_configuration_set_website_data_store:
+        unsafe extern "C" fn(WKPageConfigurationRef, WKWebsiteDataStoreRef),
+    pub wk_website_data_store_create:
+        unsafe extern "C" fn(WKWebsiteDataStoreConfigurationRef) -> WKWebsiteDataStoreRef,
+    pub wk_website_data_store_create_ephemeral: unsafe extern "C" fn() -> WKWebsiteDataStoreRef,
+    pub wk_website_data_store_configuration_create:
+        unsafe extern "C" fn() -> WKWebsiteDataStoreConfigurationRef,
+    pub website_data_paths: [(WebsiteDataPathSetter, &'static str); 11],
     pub wk_page_configuration_set_preferences:
         unsafe extern "C" fn(WKPageConfigurationRef, WKPreferencesRef),
     pub wk_page_configuration_set_user_content_controller:
@@ -105,6 +128,12 @@ pub struct WebKitApi {
     pub wk_page_stop_loading: unsafe extern "C" fn(WKPageRef),
     pub wk_page_copy_title: unsafe extern "C" fn(WKPageRef) -> WKStringRef,
     pub wk_page_copy_active_url: unsafe extern "C" fn(WKPageRef) -> WKURLRef,
+    pub wk_page_copy_committed_url: unsafe extern "C" fn(WKPageRef) -> WKURLRef,
+    pub wk_page_get_contents_as_string: unsafe extern "C" fn(
+        WKPageRef,
+        *mut c_void,
+        unsafe extern "C" fn(WKStringRef, WKTypeRef, *mut c_void),
+    ),
     pub wk_page_evaluate_js_in_main_frame: unsafe extern "C" fn(
         WKPageRef,
         WKStringRef,
@@ -115,6 +144,9 @@ pub struct WebKitApi {
         unsafe extern "C" fn(WKPageRef, *const WKPageNavigationClientV0),
     pub wk_navigation_action_copy_request:
         unsafe extern "C" fn(WKNavigationActionRef) -> WKURLRequestRef,
+    pub wk_navigation_action_copy_target_frame_info:
+        Option<unsafe extern "C" fn(WKNavigationActionRef) -> WKFrameInfoRef>,
+    pub wk_frame_info_get_is_main_frame: Option<unsafe extern "C" fn(WKFrameInfoRef) -> bool>,
     pub wk_navigation_action_has_unconsumed_user_gesture:
         unsafe extern "C" fn(WKNavigationActionRef) -> bool,
     pub wk_url_request_copy_url: unsafe extern "C" fn(WKURLRequestRef) -> WKURLRef,
@@ -143,20 +175,8 @@ pub fn find_webkit_runtime_dir() -> Option<PathBuf> {
             candidates.push(dir.to_path_buf());
         }
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        candidates.push(cwd.join("runtime").join("webkit"));
-    }
-    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-        let pw_dir = PathBuf::from(local_app_data).join("ms-playwright");
-        if let Ok(entries) = std::fs::read_dir(&pw_dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().to_string();
-                if name.starts_with("webkit-") {
-                    candidates.push(entry.path());
-                }
-            }
-        }
-    }
+    #[cfg(debug_assertions)]
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("runtime").join("webkit"));
     candidates
         .into_iter()
         .find(|p| p.join("WebKit2.dll").exists())
@@ -183,19 +203,57 @@ unsafe fn load_sym<T: Copy>(lib: &Library, name: &[u8]) -> T {
 pub fn api() -> &'static WebKitApi {
     API.get_or_init(|| {
         let runtime_dir = find_webkit_runtime_dir()
-            .expect("WebKit2.dll not found in runtime/webkit or ms-playwright cache");
+            .expect("WebKit2.dll not found. Install the pinned runtime in runtime/webkit.");
         set_dll_search_dir(&runtime_dir);
         let dll_path = runtime_dir.join("WebKit2.dll");
         unsafe {
             let lib = Library::new(&dll_path)
                 .unwrap_or_else(|e| panic!("Failed to load {}: {e}", dll_path.display()));
             WebKitApi {
+                set_download_client: load_sym(&lib, b"WKContextSetDownloadClient\0"),
+                download_page: load_sym(&lib, b"WKDownloadGetOriginatingPage\0"),
+                cancel_download: load_sym(&lib, b"WKDownloadCancel\0"),
+                retain: load_sym(&lib, b"WKRetain\0"),
+                should_download: load_sym(&lib, b"WKNavigationActionShouldPerformDownload\0"),
+                copy_response: load_sym(&lib, b"WKNavigationResponseCopyResponse\0"),
+                attachment: load_sym(&lib, b"WKURLResponseIsAttachment\0"),
+                can_show: load_sym(&lib, b"WKNavigationResponseCanShowMIMEType\0"),
+                download: load_sym(&lib, b"WKFramePolicyListenerDownload\0"),
                 wk_context_create: load_sym(&lib, b"WKContextCreate\0"),
                 wk_page_configuration_create: load_sym(&lib, b"WKPageConfigurationCreate\0"),
                 wk_page_configuration_set_context: load_sym(
                     &lib,
                     b"WKPageConfigurationSetContext\0",
                 ),
+                wk_page_configuration_set_website_data_store: load_sym(
+                    &lib,
+                    b"WKPageConfigurationSetWebsiteDataStore\0",
+                ),
+                wk_website_data_store_create: load_sym(
+                    &lib,
+                    b"WKWebsiteDataStoreCreateWithConfiguration\0",
+                ),
+                wk_website_data_store_create_ephemeral: load_sym(
+                    &lib,
+                    b"WKWebsiteDataStoreCreateNonPersistentDataStore\0",
+                ),
+                wk_website_data_store_configuration_create: load_sym(
+                    &lib,
+                    b"WKWebsiteDataStoreConfigurationCreate\0",
+                ),
+                website_data_paths: [
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetNetworkCacheDirectory\0"), "network-cache"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetIndexedDBDatabaseDirectory\0"), "indexed-db"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetLocalStorageDirectory\0"), "local-storage"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetWebSQLDatabaseDirectory\0"), "web-sql"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetCacheStorageDirectory\0"), "cache-storage"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetGeneralStorageDirectory\0"), "storage"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetMediaKeysStorageDirectory\0"), "media-keys"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetResourceLoadStatisticsDirectory\0"), "tracking-prevention"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetServiceWorkerRegistrationDirectory\0"), "service-workers"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetIsolatedSitesDirectory\0"), "isolated-sites"),
+                    (load_sym(&lib, b"WKWebsiteDataStoreConfigurationSetCookieStorageFile\0"), "cookies.db"),
+                ],
                 wk_page_configuration_set_preferences: load_sym(
                     &lib,
                     b"WKPageConfigurationSetPreferences\0",
@@ -237,6 +295,8 @@ pub fn api() -> &'static WebKitApi {
                 wk_page_stop_loading: load_sym(&lib, b"WKPageStopLoading\0"),
                 wk_page_copy_title: load_sym(&lib, b"WKPageCopyTitle\0"),
                 wk_page_copy_active_url: load_sym(&lib, b"WKPageCopyActiveURL\0"),
+                wk_page_copy_committed_url: load_sym(&lib, b"WKPageCopyCommittedURL\0"),
+                wk_page_get_contents_as_string: load_sym(&lib, b"WKPageGetContentsAsString\0"),
                 wk_page_evaluate_js_in_main_frame: load_sym(
                     &lib,
                     b"WKPageEvaluateJavaScriptInMainFrame\0",
@@ -249,6 +309,14 @@ pub fn api() -> &'static WebKitApi {
                     &lib,
                     b"WKNavigationActionCopyRequest\0",
                 ),
+                wk_navigation_action_copy_target_frame_info: lib
+                    .get(b"WKNavigationActionCopyTargetFrameInfo\0")
+                    .ok()
+                    .map(|symbol| *symbol),
+                wk_frame_info_get_is_main_frame: lib
+                    .get(b"WKFrameInfoGetIsMainFrame\0")
+                    .ok()
+                    .map(|symbol| *symbol),
                 wk_navigation_action_has_unconsumed_user_gesture: load_sym(
                     &lib,
                     b"WKNavigationActionHasUnconsumedUserGesture\0",

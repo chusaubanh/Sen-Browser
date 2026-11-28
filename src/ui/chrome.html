@@ -78,6 +78,10 @@
     background: var(--omnibox-bg);
   }
   .ws-pill {
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     border: none;
     background: transparent;
     color: var(--muted);
@@ -457,6 +461,9 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
         </button>
         <div class="ws-pills" id="wsPills"></div>
+        <button class="icon-btn" id="workspacesBtn" title="Manage workspaces" aria-label="Manage workspaces">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        </button>
       </div>
 
       <form class="omnibox" id="urlForm">
@@ -554,18 +561,21 @@
   adblockBtn.addEventListener('animationend', () => adblockBtn.classList.remove('pulse'));
 
   function renderWorkspaces(workspaces, activeWorkspace) {
+    const visible = workspaces.slice(0, 3);
+    if (!visible.includes(activeWorkspace)) visible[2] = activeWorkspace;
     for (const [name, button] of workspaceButtons) {
-      if (!workspaces.includes(name)) {
+      if (!visible.includes(name)) {
         button.remove();
         workspaceButtons.delete(name);
       }
     }
-    for (const name of workspaces) {
+    for (const name of visible) {
       let button = workspaceButtons.get(name);
       if (!button) {
         button = document.createElement('button');
         button.className = 'ws-pill';
         button.textContent = name;
+        button.title = name;
         button.onclick = () => send({ type: 'switch_workspace', name });
         wsEl.appendChild(button);
         workspaceButtons.set(name, button);
@@ -573,6 +583,7 @@
       button.classList.toggle('active', name === activeWorkspace);
     }
   }
+  document.getElementById('workspacesBtn').onclick = () => send({type: 'open_workspaces'});
 
   function createTabNode(id, animate) {
     const root = document.createElement('div');
