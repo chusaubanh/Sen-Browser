@@ -1,3 +1,5 @@
+param([string]$InnoSetupCompiler)
+
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot 'webkit-runtime.ps1')
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -25,11 +27,15 @@ try {
     $scripts = Join-Path $browser 'scripts'
     New-Item -ItemType Directory -Force -Path $scripts | Out-Null
     Copy-Item (Join-Path $dist 'sen-browser.exe') $browser -Force
-    Copy-Item 'Start-Sen.cmd', 'README.md' $browser -Force
+    Copy-Item 'Start-Sen.cmd', 'README.md', 'README.vi.md' $browser -Force
     Copy-Item 'scripts/start-windows.ps1', 'scripts/webkit-runtime.ps1', 'scripts/agent-mcp.mjs', 'scripts/setup-ubo.ps1' $scripts -Force
     Copy-Item 'scripts/ubo' $scripts -Recurse -Force
-    tar.exe -a -cf (Join-Path $release 'SenBrowser-Windows-x64.zip') -C $browser sen-browser.exe Start-Sen.cmd README.md scripts
+    tar.exe -a -cf (Join-Path $release 'SenBrowser-Windows-x64.zip') -C $browser sen-browser.exe Start-Sen.cmd README.md README.vi.md scripts
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the browser archive' }
+    if ($InnoSetupCompiler) {
+        & $InnoSetupCompiler (Join-Path $PSScriptRoot 'sen-browser.iss')
+        if ($LASTEXITCODE -ne 0) { throw 'Could not build the Windows installer' }
+    }
 
     $syncServerDir = Join-Path $root "sync-server"
     if (Test-Path (Join-Path $syncServerDir "Cargo.toml")) {

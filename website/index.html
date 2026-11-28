@@ -3,76 +3,76 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Sen Browser giúp bạn tách tab và tài khoản theo từng việc. Tải bản preview cho Windows.">
-  <meta name="theme-color" content="#fff8f6">
+  <meta name="description" content="Sen Browser giúp bạn tách tab và tài khoản theo từng việc. Tải bộ cài cho Windows.">
+  <meta name="theme-color" content="#fbf8f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#161316" media="(prefers-color-scheme: dark)">
+  <meta property="og:title" content="Sen Browser | Một chỗ riêng cho từng việc">
+  <meta property="og:description" content="Trình duyệt Windows với workspace riêng cho công việc và cá nhân.">
+  <meta property="og:image" content="https://sen-browser.vercel.app/sen-dark.webp">
+  <link rel="canonical" href="https://sen-browser.vercel.app/">
   <link rel="icon" href="sen.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="preview.js" defer></script>
-  <title>Sen Browser — Một chỗ riêng cho từng việc</title>
+  <title>Sen Browser | Một chỗ riêng cho từng việc</title>
 </head>
 <body>
   <header class="shell masthead">
-    <a class="brand" href="#"><img src="sen.svg" width="32" height="32" alt=""> Sen Browser</a>
+    <a class="brand" href="/" aria-label="Sen Browser, trang chủ"><img src="sen.svg" width="31" height="31" alt="">Sen Browser</a>
     <nav aria-label="Điều hướng">
       <a href="#workspaces">Workspaces</a>
       <a href="https://github.com/chusaubanh/Sen-Browser">GitHub</a>
     </nav>
   </header>
 
-  <main>
-    <section class="shell hero">
-      <div class="intro">
+  <main class="shell">
+    <section class="hero" aria-labelledby="headline">
+      <div class="hero-copy">
         <p class="platform">Trình duyệt cho Windows</p>
-        <h1>Một chỗ riêng<br>cho từng việc.</h1>
-        <p class="lede">Giữ công việc, việc riêng và những trang để đọc sau trong các workspace riêng. Mở lại Sen, quay về đúng chỗ bạn đang dở.</p>
-        <a class="download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.1/SenBrowser-Windows-x64.zip">Tải Sen cho Windows</a>
-        <p class="meta">Bản preview · Windows 10 và 11, 64-bit</p>
+        <h1 id="headline">Một chỗ riêng<br><span>cho từng việc.</span></h1>
       </div>
-
-      <figure class="figure" id="workspaces">
-        <div class="window">
-          <div class="toolbar">
-            <img src="sen.svg" width="24" height="24" alt="">
-            <div class="spaces" role="group" aria-label="Workspace minh họa">
-              <button type="button" aria-pressed="true">Công việc</button>
-              <button type="button" aria-pressed="false">Cá nhân</button>
-            </div>
-          </div>
-          <div class="tabs" aria-hidden="true">
-            <span id="demo-first">Tài liệu dự án</span><span id="demo-second">Lịch tuần</span>
-          </div>
-          <div class="desk" id="demo-desk" aria-live="polite">
-            <img src="sen.svg" width="52" height="52" alt="">
-            <h2 id="demo-title">Góc làm việc</h2>
-            <p id="demo-note">Tài liệu, lịch và những gì bạn đang làm dở.</p>
-          </div>
-        </div>
-        <figcaption>Chọn một workspace để xem nhóm tab tương ứng.</figcaption>
-      </figure>
+      <div class="hero-action">
+        <p>Giữ công việc và việc riêng trong hai workspace. Mỗi bên có nhóm tab và tài khoản của mình.</p>
+        <a class="download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Setup-Windows-x64.exe">Tải bộ cài cho Windows</a>
+        <p class="meta">Windows 10 và 11 · 64-bit · Bản preview</p>
+      </div>
     </section>
 
-    <section class="shell details" aria-labelledby="details-title">
-      <h2 id="details-title">Giữ lại nhịp làm việc.</h2>
+    <figure class="product" id="workspaces">
+      <div class="product-stage">
+        <img class="product-shot" id="product-shot" src="sen-dark.webp" width="1100" height="682" alt="Trang tab mới của Sen Browser trên Windows, với thanh tìm kiếm, dấu trang yêu thích và trạng thái Sen Shield.">
+      </div>
+      <figcaption>
+        <span>Giao diện Sen Browser trên Windows</span>
+        <div class="theme-switch" role="group" aria-label="Giao diện Sen Browser" hidden>
+          <button type="button" data-image="sen-dark.webp" aria-pressed="true">Tối</button>
+          <button type="button" data-image="sen-light.webp" aria-pressed="false">Sáng</button>
+        </div>
+      </figcaption>
+    </figure>
+
+    <section class="details" aria-labelledby="details-title">
+      <h2 id="details-title">Gọn từ thanh tab.</h2>
       <dl>
-        <div><dt>Tài khoản riêng cho từng workspace</dt><dd>Đăng nhập tài khoản công ty và tài khoản cá nhân trên cùng một trang, trong hai workspace riêng.</dd></div>
-        <div><dt>Tiếp tục từ phiên trước</dt><dd>Sen nhớ các tab và workspace trên máy. Mở hai trang cạnh nhau khi cần xem tài liệu và làm việc cùng lúc.</dd></div>
+        <div><dt>Hai tài khoản, một cửa sổ</dt><dd>Mở cùng một trang ở hai workspace để dùng tài khoản công ty và tài khoản cá nhân song song.</dd></div>
+        <div><dt>Quay lại đúng chỗ đang dở</dt><dd>Sen nhớ nhóm tab khi bạn đóng ứng dụng. Khi cần đối chiếu, đặt hai trang cạnh nhau bằng Split View.</dd></div>
         <div><dt>Mang theo dấu trang</dt><dd>Nhập dấu trang và mật khẩu từ tệp xuất của trình duyệt cũ. Sen lưu dữ liệu nhập trong kho mã hóa trên máy.</dd></div>
       </dl>
     </section>
 
-    <section class="shell install" aria-labelledby="install-title">
-      <h2 id="install-title">Mở Sen lần đầu</h2>
-      <ol>
-        <li>Tải ZIP dành cho Windows rồi giải nén toàn bộ.</li>
-        <li>Mở <strong>Start-Sen.cmd</strong> trong thư mục đã giải nén.</li>
-        <li>Giữ kết nối Internet trong lần đầu để Sen tải WebKit.</li>
-      </ol>
-      <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.1">Xem bản phát hành trên GitHub</a>
+    <section class="install" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Mở Sen lần đầu.</h2>
+        <p>Chạy bộ cài, rồi mở Sen Browser từ menu Start. Lần đầu cần Internet để tải WebKit.</p>
+      </div>
+      <div class="install-links">
+        <a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Tải bản portable (.zip)</a>
+        <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.2">Xem bản phát hành</a>
+      </div>
     </section>
   </main>
 
   <footer class="shell footer">
-    <a class="brand" href="#"><img src="sen.svg" width="24" height="24" alt=""> Sen Browser</a>
+    <a class="brand" href="/"><img src="sen.svg" width="28" height="28" alt="">Sen Browser</a>
     <a href="https://github.com/chusaubanh/Sen-Browser/issues">Gửi góp ý</a>
   </footer>
 </body>

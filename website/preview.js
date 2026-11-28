@@ -1,28 +1,23 @@
-const workspaces = [
-  {
-    first: "Tài liệu dự án",
-    second: "Lịch tuần",
-    title: "Góc làm việc",
-    note: "Tài liệu, lịch và những gì bạn đang làm dở.",
-  },
-  {
-    first: "Trang muốn đọc",
-    second: "Kế hoạch cuối tuần",
-    title: "Góc cá nhân",
-    note: "Những trang bạn để dành cho mình.",
-  },
-];
+const themeSwitch = document.querySelector(".theme-switch");
+const shot = document.querySelector("#product-shot");
+const themes = [...themeSwitch.querySelectorAll("button")];
 
-const buttons = Array.from(document.querySelectorAll(".spaces button"));
-const fields = Object.fromEntries(
-  Object.keys(workspaces[0]).map((key) => [key, document.getElementById(`demo-${key}`)]),
-);
+themeSwitch.hidden = false;
+let selection = 0;
 
-buttons.forEach((button, index) => {
-  button.addEventListener("click", () => {
-    buttons.forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
-    for (const [key, text] of Object.entries(workspaces[index])) {
-      fields[key].textContent = text;
+themes.forEach((theme) => {
+  theme.addEventListener("click", async () => {
+    const request = ++selection;
+    const next = new Image();
+    next.src = theme.dataset.image;
+    try {
+      await next.decode();
+    } catch {
+      return;
     }
+    if (request !== selection) return;
+
+    shot.src = next.src;
+    themes.forEach((button) => button.setAttribute("aria-pressed", String(button === theme)));
   });
 });
