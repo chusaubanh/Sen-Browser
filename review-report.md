@@ -2,6 +2,30 @@
 
 Ngày 28/11/2026
 
+## Đo bộ nhớ khi tab nền ngủ
+
+Đo trên Windows 11 build 26200, Intel Core i5-10400F và RAM 32 GiB, bằng tệp thực thi Sen Browser Preview 2. Mỗi lượt chạy bắt đầu bằng hồ sơ tạm và tải đủ 8 tab từ máy chủ HTTP cục bộ. Mỗi trang giữ một bộ đệm JavaScript 4 MiB và tạo 400 mục HTML.
+
+Ở lượt thử, dùng nút **RAM Lite** để cho 7 tab nền ngủ. Ở lượt đối chứng, giữ nguyên 8 tab. Cả hai lượt tắt chế độ ngủ tự động và dùng cùng thời điểm lấy mẫu. Sau khi đo, mở lại tab đầu. Lượt thử chỉ hợp lệ nếu máy chủ nhận tín hiệu trang tải lại, còn tab ở lượt đối chứng vẫn dùng trang đã tải.
+
+Mỗi giá trị là trung vị của 5 mẫu lấy cách nhau 1 giây. Phép đo sau bắt đầu 10 giây sau thao tác RAM Lite hoặc thời điểm tương ứng ở lượt đối chứng. Chỉ số chính là **Private Working Set**, bộ nhớ vật lý riêng đang được dùng bởi Sen và các tiến trình con. Tệp kết quả của script cũng ghi bộ nhớ riêng đã commit. [Chỉ số bộ nhớ trên Windows](https://learn.microsoft.com/en-us/windows/win32/memory/memory-performance-information)
+
+| Cặp đo | RAM Lite trước | RAM Lite sau | Giảm | Đối chứng trước | Đối chứng sau | Giảm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 286,55 MiB | 89,62 MiB | 68,72% | 291,20 MiB | 281,79 MiB | 3,23% |
+| 2 | 287,58 MiB | 90,26 MiB | 68,61% | 287,45 MiB | 278,73 MiB | 3,03% |
+| 3 | 291,32 MiB | 89,77 MiB | 69,19% | 291,92 MiB | 282,61 MiB | 3,19% |
+
+RAM Lite giảm trung vị **197,32 MiB mỗi lượt**, tương đương **68,72%** theo trung vị của ba tỷ lệ giảm. Ở đối chứng, trung vị giảm **3,19%**. Cả ba lượt RAM Lite đều xác nhận tab đầu tải lại khi được mở.
+
+Chạy lại trên Windows bằng Python và bản Sen có thư mục WebKit đã cài:
+
+```powershell
+python scripts/benchmark-ram.py dist/SenBrowser/sen-browser.exe --output target/ram-preview2.json
+```
+
+Đây là phép đo trên một máy với trang thử tổng hợp. Số RAM thực tế thay đổi theo trang đang mở, phiên bản WebKit và áp lực bộ nhớ của hệ thống.
+
 ## Bản preview mới nhất
 
 | Hạng mục | Kết quả kiểm tra |
