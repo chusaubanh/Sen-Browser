@@ -24,8 +24,11 @@ $rust = rustc --version
 if ($LASTEXITCODE -ne 0) { throw 'Could not identify the Rust toolchain.' }
 $installer = (Get-Item -LiteralPath (Join-Path $root 'dist\release\SenBrowser-Setup-Windows-x64.exe')).VersionInfo
 $browser = (Get-Item -LiteralPath (Join-Path $root 'dist\release\browser\sen-browser.exe')).VersionInfo
-if ($installer.ProductName -ne 'Sen Browser' -or $browser.ProductName -ne 'Sen Browser' -or
-    -not $installer.ProductVersion -or $installer.ProductVersion.Trim() -ne $browser.ProductVersion.Trim()) {
+$installerVersion = ([string]$installer.ProductVersion).Trim()
+$browserVersion = ([string]$browser.ProductVersion).Trim()
+if (([string]$installer.ProductName).Trim() -ne 'Sen Browser' -or
+    ([string]$browser.ProductName).Trim() -ne 'Sen Browser' -or
+    -not $installerVersion -or $installerVersion -ne $browserVersion) {
     throw 'The installer and browser must both identify Sen Browser with the same Windows product version.'
 }
 $version = if ($InnoSetupCompiler) {
@@ -36,7 +39,7 @@ $inventory = @{
     commit = $commit
     rust = $rust
     innoSetupVersion = $version
-    productVersion = $browser.ProductVersion.Trim()
+    productVersion = $browserVersion
     webkit = @{
         playwrightVersion = $SenPlaywrightVersion
         revision = $SenWebKitRevision
