@@ -2,6 +2,7 @@
 name = "sen-sync-server"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "Production E2EE Sync Server for Sen Browser (axum + SQLite + Argon2id)"
 
 [dependencies]

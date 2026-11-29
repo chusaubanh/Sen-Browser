@@ -18,3 +18,5 @@ Vài tab để quên cũng có thể giữ trang trong bộ nhớ. Sen là trìn
 Chạy bộ cài trên Windows 10 hoặc 11 (64-bit), rồi mở **Sen Browser** từ menu Start. Bộ cài cần Internet để tự tải và kiểm tra WebKit. Cài xong, Sen mở trực tiếp. Bản portable và máy chủ đồng bộ tự triển khai có trên trang phát hành. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
 
 Nếu gặp lỗi, hãy ghi lại phiên bản Windows và các bước dẫn đến lỗi. [Gửi góp ý](https://github.com/chusaubanh/Sen-Browser/issues)
+
+Mã nguồn do Sen phát triển dùng [giấy phép MIT](LICENSE). Thành phần bên thứ ba giữ giấy phép gốc.

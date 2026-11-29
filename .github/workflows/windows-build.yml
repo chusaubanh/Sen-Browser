@@ -1,0 +1,62 @@
+name: Windows signing preparation
+
+on:
+  workflow_dispatch:
+    inputs:
+      preview_number:
+        description: Preview number for the installer
+        type: string
+        default: '3'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      RUSTUP_TOOLCHAIN: 1.99.1-x86_64-pc-windows-msvc
+      CARGO_TERM_COLOR: always
+      SEN_PREVIEW_NUMBER: ${{ inputs.preview_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        shell: pwsh
+        run: |
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $env:RUNNER_TEMP 'sen-webkit'
+          ./scripts/setup-webkit.ps1
+
+      - name: Build and test Windows packages
+        shell: pwsh
+        run: |
+          if ($env:SEN_PREVIEW_NUMBER -notmatch '^\d{1,5}$') {
+            throw 'Preview number must be an integer from 1 to 65535.'
+          }
+          $compiler = @(
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+          ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (-not $compiler) { throw 'Inno Setup 6 was not found on the runner.' }
+          ./scripts/package.ps1 -InnoSetupCompiler $compiler -PreviewNumber ([int]$env:SEN_PREVIEW_NUMBER)
+          ./scripts/inspect-windows-release.ps1 -InnoSetupCompiler $compiler
+
+      - name: Upload unsigned build and file inventory
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-x64-unsigned
+          path: |
+            dist/release/SenBrowser-Setup-Windows-x64.exe
+            dist/release/SenBrowser-Windows-x64.zip
+            dist/release/SenSyncServer-Windows-x64.zip
+            dist/release/browser/sen-browser.exe
+            dist/SenSyncServer/sen-sync-server.exe
+            dist/release/windows-inventory.json
+          if-no-files-found: error
+          retention-days: 14

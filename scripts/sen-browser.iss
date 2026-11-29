@@ -12,6 +12,8 @@ AppId={{D8250ED6-6AF7-4BCC-9622-933AC4E2C86F}
 AppName=Sen Browser
 AppVersion=0.1.0 Preview {#PreviewNumber}
 VersionInfoVersion=0.1.0.{#PreviewNumber}
+VersionInfoProductName=Sen Browser
+VersionInfoProductVersion=0.1.0.{#PreviewNumber}
 AppPublisher=Sen Browser
 AppPublisherURL=https://sen-browser.vercel.app
 DefaultDirName={localappdata}\Programs\Sen Browser
@@ -41,6 +43,7 @@ Source: "..\dist\SenBrowser\runtime\webkit\*"; DestDir: "{app}\runtime\webkit"; 
 Source: "{#SenWebKitUrl}"; DestDir: "{app}\runtime\webkit"; DestName: "webkit-win64.zip"; ExternalSize: 183384698; Hash: "{#SenWebKitHash}"; Flags: external download extractarchive ignoreversion recursesubdirs createallsubdirs
 #endif
 Source: "..\dist\release\browser\sen-browser.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\dist\release\browser\scripts\agent-mcp.mjs"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\dist\release\browser\scripts\setup-ubo.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "..\dist\release\browser\scripts\ubo\*"; DestDir: "{app}\scripts\ubo"; Flags: ignoreversion recursesubdirs createallsubdirs

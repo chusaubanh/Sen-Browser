@@ -49,6 +49,8 @@ function Protect-SenExecutable([string]$File) {
 }
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
+$previousPreview = $env:SEN_BUILD_PREVIEW
+$env:SEN_BUILD_PREVIEW = $PreviewNumber.ToString()
 Push-Location $root
 try {
     $runtimeSrc = Join-Path $root "runtime\webkit"
@@ -74,10 +76,10 @@ try {
     $scripts = Join-Path $browser 'scripts'
     New-Item -ItemType Directory -Force -Path $scripts | Out-Null
     Copy-Item (Join-Path $dist 'sen-browser.exe') $browser -Force
-    Copy-Item 'Start-Sen.cmd', 'README.md', 'README.vi.md' $browser -Force
+    Copy-Item 'Start-Sen.cmd', 'README.md', 'README.vi.md', 'LICENSE' $browser -Force
     Copy-Item 'scripts/start-windows.ps1', 'scripts/webkit-runtime.ps1', 'scripts/agent-mcp.mjs', 'scripts/setup-ubo.ps1' $scripts -Force
     Copy-Item 'scripts/ubo' $scripts -Recurse -Force
-    tar.exe -a -cf (Join-Path $release 'SenBrowser-Windows-x64.zip') -C $browser sen-browser.exe Start-Sen.cmd README.md README.vi.md scripts
+    tar.exe -a -cf (Join-Path $release 'SenBrowser-Windows-x64.zip') -C $browser sen-browser.exe Start-Sen.cmd README.md README.vi.md LICENSE scripts
     if ($LASTEXITCODE -ne 0) { throw 'Could not create the browser archive' }
     if ($InnoSetupCompiler) {
         $compilerArguments = @("/DPreviewNumber=$PreviewNumber")
@@ -111,7 +113,8 @@ try {
             New-Item -ItemType Directory -Force -Path $syncDist | Out-Null
             Copy-Item (Join-Path $syncServerDir "target\release\sen-sync-server.exe") (Join-Path $syncDist "sen-sync-server.exe") -Force
             if ($signed) { Protect-SenExecutable (Join-Path $syncDist 'sen-sync-server.exe') }
-            tar.exe -a -cf (Join-Path $release 'SenSyncServer-Windows-x64.zip') -C $syncDist sen-sync-server.exe
+            Copy-Item (Join-Path $root 'LICENSE') $syncDist -Force
+            tar.exe -a -cf (Join-Path $release 'SenSyncServer-Windows-x64.zip') -C $syncDist sen-sync-server.exe LICENSE
             if ($LASTEXITCODE -ne 0) { throw 'Could not create the sync server archive' }
             Write-Host "Packaged Sen Sync Server to $syncDist"
         } finally {
@@ -120,4 +123,5 @@ try {
     }
 } finally {
     Pop-Location
+    $env:SEN_BUILD_PREVIEW = $previousPreview
 }

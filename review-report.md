@@ -2,6 +2,12 @@
 
 Ngày 28/11/2026
 
+## Chuẩn bị ký mã cho bản Windows · 29/11/2026
+
+Mã Sen dùng MIT. Các thành phần đi kèm giữ giấy phép gốc. GitHub Actions tạo bộ cài và gói ZIP từ mã nguồn, chạy kiểm thử, rồi lưu bản kiểm kê SHA-256 và trạng thái Authenticode. Bộ cài và ứng dụng Sen dùng cùng mã phiên bản Windows.
+
+Quy trình này tạo bản build chưa ký để chuẩn bị xác minh nguồn gốc. Hồ sơ SignPath cần thông tin liên hệ, người duyệt bản ký và xác thực đa yếu tố của thành viên. Ba tiến trình WebKit WinCairo từ Playwright hiện chưa ký. Cần xác nhận phương án với SignPath và kiểm thử phần này trên Windows 11 bật Smart App Control. [Điều kiện SignPath](https://signpath.org/terms) · [Tích hợp GitHub Actions](https://docs.signpath.io/trusted-build-systems/github)
+
 ## Preview 3 cài WebKit trong trình cài đặt
 
 Bộ cài công khai tải WebKit revision 2388 qua HTTPS từ CDN của Playwright và kiểm tra SHA-256 trước khi giải nén. Internet cần trong lúc cài. Lối tắt Start mở trực tiếp `sen-browser.exe` với runtime đã đặt cạnh ứng dụng. Gói công khai dùng cơ chế này trong khi gói offline còn chờ rà soát các giấy phép phân phối.

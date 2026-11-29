@@ -18,3 +18,5 @@ Even a handful of forgotten tabs can keep pages loaded in memory. Sen is a WebKi
 Run the installer on Windows 10 or 11 (64-bit), then open **Sen Browser** from the Start menu. Setup needs an internet connection to download and verify WebKit. Once setup finishes, Sen opens directly. The portable ZIP and self-hosted sync server are also available. [GitHub Releases](https://github.com/chusaubanh/Sen-Browser/releases)
 
 Found a bug? Include your Windows version and the steps to reproduce it. [Report an issue](https://github.com/chusaubanh/Sen-Browser/issues)
+
+Sen’s own source code is available under the [MIT License](LICENSE). Third-party components retain their licenses.
