@@ -55,9 +55,12 @@ final class SenApplication: NSObject, NSApplicationDelegate, WKNavigationDelegat
             NSLog("Missing Sen start page")
             exit(EXIT_FAILURE)
         }
-        browser = BrowserWindow()
+        browser = BrowserWindow(defaults: nil)
         guard browser?.window != nil else { exit(EXIT_FAILURE) }
-        let page = WKWebView(frame: CGRect(x: 0, y: 0, width: 800, height: 600))
+        let page = WKWebView(
+            frame: CGRect(x: 0, y: 0, width: 800, height: 600),
+            configuration: WKWebViewConfiguration()
+        )
         smokePage = page
         page.navigationDelegate = self
         page.loadFileURL(start, allowingReadAccessTo: start.deletingLastPathComponent())
@@ -86,8 +89,14 @@ final class SenApplication: NSObject, NSApplicationDelegate, WKNavigationDelegat
     }
 }
 
-let application = NSApplication.shared
-let delegate = SenApplication()
-application.delegate = delegate
-application.setActivationPolicy(CommandLine.arguments.contains("--smoke-test") ? .prohibited : .regular)
-application.run()
+@main
+enum SenEntryPoint {
+    @MainActor
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = SenApplication()
+        application.delegate = delegate
+        application.setActivationPolicy(CommandLine.arguments.contains("--smoke-test") ? .prohibited : .regular)
+        withExtendedLifetime(delegate) { application.run() }
+    }
+}

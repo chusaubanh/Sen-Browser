@@ -21,13 +21,14 @@ final class BrowserWindow: NSWindowController, NSTabViewDelegate, WKNavigationDe
     private let address = NSTextField()
     private var entries: [BrowserTab] = []
     private var restoring = false
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults?
 
     private var active: BrowserTab? {
         entries.first { $0.item === tabs.selectedTabViewItem }
     }
 
-    init() {
+    init(defaults: UserDefaults? = .standard) {
+        self.defaults = defaults
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -91,12 +92,12 @@ final class BrowserWindow: NSWindowController, NSTabViewDelegate, WKNavigationDe
 
     private func restoreSession() {
         restoring = true
-        let saved = defaults.stringArray(forKey: "sessionURLs") ?? []
+        let saved = defaults?.stringArray(forKey: "sessionURLs") ?? []
         for url in saved {
             appendTab(url: URL(string: url).flatMap { Self.isWebURL($0) ? $0 : nil })
         }
         if entries.isEmpty { appendTab(url: nil) }
-        let index = max(0, min(defaults.integer(forKey: "sessionSelection"), entries.count - 1))
+        let index = max(0, min(defaults?.integer(forKey: "sessionSelection") ?? 0, entries.count - 1))
         tabs.selectTabViewItem(at: index)
         restoring = false
         activateTab()
@@ -104,8 +105,8 @@ final class BrowserWindow: NSWindowController, NSTabViewDelegate, WKNavigationDe
 
     private func saveSession() {
         guard !restoring, let active else { return }
-        defaults.set(entries.map { $0.url?.absoluteString ?? "" }, forKey: "sessionURLs")
-        defaults.set(tabs.indexOfTabViewItem(active.item), forKey: "sessionSelection")
+        defaults?.set(entries.map { $0.url?.absoluteString ?? "" }, forKey: "sessionURLs")
+        defaults?.set(tabs.indexOfTabViewItem(active.item), forKey: "sessionSelection")
     }
 
     private func appendTab(url: URL?) {
@@ -118,7 +119,7 @@ final class BrowserWindow: NSWindowController, NSTabViewDelegate, WKNavigationDe
         guard let tab = active, !restoring else { return }
         address.stringValue = tab.url?.absoluteString ?? ""
         if tab.page == nil {
-            let page = WKWebView()
+            let page = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
             page.navigationDelegate = self
             page.translatesAutoresizingMaskIntoConstraints = false
             tab.container.addSubview(page)

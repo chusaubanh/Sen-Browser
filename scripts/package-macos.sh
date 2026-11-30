@@ -27,7 +27,7 @@ plutil -lint "$contents/Info.plist"
 sdk="$(xcrun --sdk macosx --show-sdk-path)"
 for architecture in arm64 x86_64; do
   xcrun swiftc -sdk "$sdk" -target "$architecture-apple-macos13.0" \
-    -swift-version 5 -O -framework AppKit -framework WebKit \
+    -swift-version 5 -parse-as-library -O -framework AppKit -framework WebKit \
     macos/main.swift macos/SenBrowser.swift -o "$work/SenBrowser-$architecture"
 done
 xcrun lipo -create "$work/SenBrowser-arm64" "$work/SenBrowser-x86_64" -output "$executable"
