@@ -19,4 +19,10 @@ Run the installer on Windows 10 or 11 (64-bit), then open **Sen Browser** from t
 
 Found a bug? Include your Windows version and the steps to reproduce it. [Report an issue](https://github.com/chusaubanh/Sen-Browser/issues)
 
+## macOS development preview
+
+The macOS app uses the system WebKit and is built separately from the Rust/WinCairo app in the same repository. It supports basic browsing, tabs, session restore and manually sleeping background tabs. Windows features such as workspace isolation, ad blocking, the encrypted vault and sync are not implemented in the macOS preview.
+
+On a Mac with Xcode command-line tools, run `bash scripts/package-macos.sh`. The script builds a universal DMG for macOS 13 and later, signs the app ad hoc and tests the start page with the installed WebKit. This is a test build. Public distribution requires Developer ID signing and notarization. [macOS builds](https://github.com/chusaubanh/Sen-Browser/actions/workflows/macos-build.yml)
+
 Sen’s own source code is available under the [MIT License](LICENSE). Third-party components retain their licenses.

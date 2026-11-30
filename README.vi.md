@@ -19,4 +19,10 @@ Chạy bộ cài trên Windows 10 hoặc 11 (64-bit), rồi mở **Sen Browser**
 
 Nếu gặp lỗi, hãy ghi lại phiên bản Windows và các bước dẫn đến lỗi. [Gửi góp ý](https://github.com/chusaubanh/Sen-Browser/issues)
 
+## Bản thử nghiệm macOS
+
+Bản macOS dùng WebKit có sẵn trong hệ điều hành và có quy trình build riêng trong cùng repo. Bản thử hỗ trợ duyệt web, mở tab, khôi phục phiên và cho tab nền ngủ thủ công. Các tính năng như tách workspace, chặn quảng cáo, kho mã hóa và đồng bộ chưa có trong bản macOS.
+
+Trên Mac có Xcode Command Line Tools, chạy `bash scripts/package-macos.sh` để tạo DMG universal cho macOS 13 trở lên. Script ký ad hoc và kiểm tra trang mở đầu trên WebKit hệ thống. Phát hành công khai cần ký Developer ID và gửi Apple notarize. [Các bản build macOS](https://github.com/chusaubanh/Sen-Browser/actions/workflows/macos-build.yml)
+
 Mã nguồn do Sen phát triển dùng [giấy phép MIT](LICENSE). Thành phần bên thứ ba giữ giấy phép gốc.
