@@ -31,7 +31,7 @@ for architecture in arm64 x86_64; do
     macos/main.swift macos/SenBrowser.swift -o "$work/SenBrowser-$architecture"
 done
 xcrun lipo -create "$work/SenBrowser-arm64" "$work/SenBrowser-x86_64" -output "$executable"
-xcrun lipo -verify_arch arm64 x86_64 "$executable"
+xcrun lipo "$executable" -verify_arch arm64 x86_64
 xcrun otool -L "$executable" | grep -F '/System/Library/Frameworks/WebKit.framework/'
 codesign --force --sign - "$app"
 codesign --verify --strict --all-architectures "$app"
