@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="description" content="Sen Browser là trình duyệt Windows gọn nhẹ với thanh công cụ gọn và tính năng cho tab nền ngủ.">
+  <meta name="description" content="Sen Browser là trình duyệt gọn nhẹ có chế độ cho tab nền ngủ. Tải bản Windows hoặc dùng thử trên macOS.">
   <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
-  <meta property="og:title" content="Sen Browser | Trình duyệt gọn nhẹ cho Windows">
-  <meta property="og:description" content="Trình duyệt Windows gọn nhẹ với tính năng cho tab nền ngủ.">
+  <meta property="og:title" content="Sen Browser | Trình duyệt gọn nhẹ cho Windows và Mac">
+  <meta property="og:description" content="Trình duyệt gọn nhẹ có chế độ cho tab nền ngủ. Có bản thử cho Windows và macOS.">
   <meta property="og:image" content="https://sen-browser.vercel.app/sen-light.webp">
   <link rel="canonical" href="https://sen-browser.vercel.app/vi/">
   <link rel="alternate" hreflang="en" href="https://sen-browser.vercel.app/">
@@ -18,7 +18,8 @@
   <link rel="icon" href="/sen.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/preview.js" defer></script>
-  <title>Sen Browser | Trình duyệt gọn nhẹ cho Windows</title>
+  <script src="/download.js" defer></script>
+  <title>Sen Browser | Trình duyệt gọn nhẹ cho Windows và Mac</title>
 </head>
 <body>
   <header class="masthead">
@@ -40,13 +41,13 @@
   <main>
     <section aria-labelledby="headline">
       <div class="shell hero" data-enter>
-        <h1 id="headline">Trình duyệt gọn nhẹ cho Windows.</h1>
+        <h1 id="headline">Trình duyệt gọn nhẹ cho Windows và Mac.</h1>
         <p class="intro">Sen có thanh công cụ gọn và cho tab nền không dùng đến ngủ để giải phóng bộ nhớ trong lúc bạn duyệt web.</p>
         <div class="download-links">
-          <a class="button download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Tải bộ cài cho Windows</a>
-          <a class="button secondary" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Bản portable</a>
+          <a class="button download" href="#install" data-download-primary>Chọn bản tải</a>
+          <a class="button secondary" href="#install" data-download-options hidden>Tất cả bản tải</a>
         </div>
-        <p class="meta">Preview 3 · Bộ cài 3,6 MB · Windows 10 và 11, 64-bit</p>
+        <p class="meta">Windows 10/11 x64 · Bản thử macOS 13 trở lên</p>
       </div>
 
       <figure class="product">
@@ -194,18 +195,32 @@
         <details><summary>Tab ngủ giải phóng bao nhiêu RAM trong bài thử?</summary><p>Trên một máy Windows 11 với tám trang thử cục bộ, trung vị bộ nhớ vật lý riêng của Sen giảm từ 288 MiB xuống 90 MiB sau khi cho bảy tab ngủ. Qua ba lượt đo, mức giảm trung vị khoảng 69%, so với khoảng 3% ở các lượt giữ nguyên mọi tab. Kết quả thay đổi theo các trang bạn mở.</p><p><a href="https://github.com/chusaubanh/Sen-Browser/blob/main/review-report.md">Xem cách đo và kết quả chi tiết</a></p></details>
         <details><summary>Bộ cài Windows nặng bao nhiêu?</summary><p>Bộ cài Preview 3 khoảng 3,6 MB và tự tải khoảng 65 MB WebKit trong lúc cài. Dung lượng trên ổ đĩa sẽ lớn hơn sau khi giải nén.</p></details>
         <details><summary>Vì sao Windows chặn bộ cài?</summary><p>Preview 3 chưa có chữ ký số. Trên Windows 11, Smart App Control có thể chặn bộ cài vì Windows chưa xác minh được nhà phát hành. Bản phát hành có chữ ký đang chờ chứng chỉ ký mã. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview">Tìm hiểu về Smart App Control</a></p></details>
-        <details><summary>Có chuyển tab sang máy khác được không?</summary><p>Có, nếu bạn tự thiết lập Sen Sync Server. Dùng Push Sync trên máy cũ, Pull Sync trên máy mới, rồi mở workspace đã lưu từ danh sách thiết bị.</p></details>
+        <details><summary>Có chuyển tab sang máy khác được không?</summary><p>Trên Windows, bạn có thể tự thiết lập Sen Sync Server. Dùng Push Sync trên máy cũ, Pull Sync trên máy mới, rồi mở workspace đã lưu từ danh sách thiết bị.</p></details>
       </div>
     </section>
 
     <section class="shell install" id="install" aria-labelledby="install-title">
       <div>
-        <h2 id="install-title">Mở Sen lần đầu.</h2>
-        <p>Chạy bộ cài rồi mở Sen Browser từ menu Start. Bộ cài cần Internet để tự tải và kiểm tra WebKit. Cài xong, Sen mở trực tiếp.</p>
+        <h2 id="install-title">Tải Sen Browser.</h2>
       </div>
-      <div class="install-links">
-        <a class="button" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Tải bộ cài</a>
-        <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.3">Xem bản phát hành</a>
+      <div class="install-platforms">
+        <div class="install-platform">
+          <h3>Windows 10 và 11 (x64)</h3>
+          <p>Preview 3 tự tải WebKit trong lúc cài. Smart App Control có thể chặn bộ cài chưa ký số.</p>
+          <div class="install-links">
+            <a class="button" data-download-platform="windows" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Tải bộ cài Windows</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Bản portable</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.3">Ghi chú bản Windows</a>
+          </div>
+        </div>
+        <div class="install-platform">
+          <h3>macOS 13 trở lên</h3>
+          <p>Bản thử cho Apple Silicon và Intel, dùng WebKit có sẵn. Bản này hỗ trợ duyệt web, khôi phục phiên và cho tab ngủ thủ công. Gatekeeper có thể chặn vì Apple chưa notarize bản thử.</p>
+          <div class="install-links">
+            <a class="button" data-download-platform="macos" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-macos-preview.1/SenBrowser-macOS-0.1.0-universal.dmg">Tải bản thử macOS</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-macos-preview.1">Ghi chú phát hành</a>
+          </div>
+        </div>
       </div>
     </section>
   </main>

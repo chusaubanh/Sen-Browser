@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="software">
-  <meta name="description" content="A lightweight Windows browser with a compact toolbar and sleeping tabs. Download Sen Browser.">
+  <meta name="description" content="A lightweight browser with a compact toolbar and sleeping tabs. Download Sen for Windows or try the macOS preview.">
   <meta name="theme-color" content="#fbfaf7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
-  <meta property="og:title" content="Sen Browser | A lean browser for Windows">
-  <meta property="og:description" content="A lean Windows browser with sleeping tabs and a compact toolbar.">
+  <meta property="og:title" content="Sen Browser | A lean browser for Windows and Mac">
+  <meta property="og:description" content="A compact toolbar and sleeping tabs. Download the Windows or macOS preview.">
   <meta property="og:image" content="https://sen-browser.vercel.app/sen-light.webp">
   <link rel="canonical" href="https://sen-browser.vercel.app/">
   <link rel="alternate" hreflang="en" href="https://sen-browser.vercel.app/">
@@ -18,7 +18,8 @@
   <link rel="icon" href="/sen.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <script src="/preview.js" defer></script>
-  <title>Sen Browser | A lean browser for Windows</title>
+  <script src="/download.js" defer></script>
+  <title>Sen Browser | A lean browser for Windows and Mac</title>
 </head>
 <body>
   <header class="masthead">
@@ -40,13 +41,13 @@
   <main>
     <section aria-labelledby="headline">
       <div class="shell hero" data-enter>
-        <h1 id="headline">A lean browser for Windows.</h1>
+        <h1 id="headline">A lean browser for Windows and Mac.</h1>
         <p class="intro">Sen keeps its toolbar compact and puts idle tabs to sleep, so they can give memory back while you browse.</p>
         <div class="download-links">
-          <a class="button download" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a>
-          <a class="button secondary" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Portable ZIP</a>
+          <a class="button download" href="#install" data-download-primary>Choose a download</a>
+          <a class="button secondary" href="#install" data-download-options hidden>All downloads</a>
         </div>
-        <p class="meta">Preview 3 · 3.6 MB installer · Windows 10 and 11, 64-bit</p>
+        <p class="meta">Windows 10/11 x64 · macOS 13+ test build</p>
       </div>
 
       <figure class="product">
@@ -194,18 +195,32 @@
         <details><summary>How much memory did sleeping tabs free in testing?</summary><p>On one Windows 11 PC with eight synthetic local pages, Sen’s median private working set went from 288 MiB to 90 MiB after putting seven tabs to sleep. Across three runs, the median reduction was about 69%, compared with about 3% in runs that kept all tabs loaded. Results vary with the pages you open.</p><p><a href="https://github.com/chusaubanh/Sen-Browser/blob/main/review-report.md">Read the test method and results</a></p></details>
         <details><summary>How big is the Windows download?</summary><p>The Preview 3 installer is about 3.6 MB and downloads about 65 MB of WebKit during setup. The installation takes more disk space after extraction.</p></details>
         <details><summary>Why did Windows block the installer?</summary><p>Preview 3 is unsigned. On Windows 11, Smart App Control can block it when Windows cannot verify the publisher. A signed release is pending. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview">About Smart App Control</a></p></details>
-        <details><summary>Can I move tabs to another PC?</summary><p>Yes, with a Sen Sync Server you set up yourself. Push a tab snapshot from one PC, pull it on the other, then open the saved workspace from the device list.</p></details>
+        <details><summary>Can I move tabs to another PC?</summary><p>On Windows, you can use a Sen Sync Server you set up yourself. Push a tab snapshot from one PC, pull it on the other, then open the saved workspace from the device list.</p></details>
       </div>
     </section>
 
     <section class="shell install" id="install" aria-labelledby="install-title">
       <div>
-        <h2 id="install-title">Open Sen for the first time.</h2>
-        <p>Run the installer, then open Sen Browser from the Start menu. Setup needs an internet connection to download and verify WebKit. Once setup finishes, Sen opens directly.</p>
+        <h2 id="install-title">Download Sen Browser.</h2>
       </div>
-      <div class="install-links">
-        <a class="button" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Download installer</a>
-        <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.3">View release</a>
+      <div class="install-platforms">
+        <div class="install-platform">
+          <h3>Windows 10 and 11 (x64)</h3>
+          <p>Preview 3 downloads WebKit during setup. Windows Smart App Control may block the unsigned installer.</p>
+          <div class="install-links">
+            <a class="button" data-download-platform="windows" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe">Download for Windows</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip">Portable ZIP</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.3">Windows release notes</a>
+          </div>
+        </div>
+        <div class="install-platform">
+          <h3>macOS 13 or later</h3>
+          <p>Test build for Apple Silicon and Intel. It uses system WebKit and supports basic browsing, session restore and manual tab sleep. Gatekeeper may block this build because it hasn’t been notarized.</p>
+          <div class="install-links">
+            <a class="button" data-download-platform="macos" href="https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-macos-preview.1/SenBrowser-macOS-0.1.0-universal.dmg">Download macOS test build</a>
+            <a href="https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-macos-preview.1">Release notes</a>
+          </div>
+        </div>
       </div>
     </section>
   </main>
