@@ -10,7 +10,9 @@ if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 Push-Location $distBrowser
 try {
-    tar -a -cf $zipPath *
+    # Windows tar: Git's tar reads "D:\..." as a remote host.
+    & "$env:SystemRoot\System32\tar.exe" -a -cf $zipPath *
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create SenBrowser.zip' }
 } finally {
     Pop-Location
 }
@@ -19,6 +21,7 @@ $installerDir = Join-Path $root "installer"
 Push-Location $installerDir
 try {
     cargo build --release
+    if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
     $setupOut = Join-Path $root "dist\SenBrowser-Setup.exe"
     Copy-Item (Join-Path $installerDir "target\release\sen-browser-setup.exe") $setupOut -Force
     Get-Item $setupOut | Select-Object Name, @{N='Size_MB';E={[math]::Round($_.Length/1MB,2)}}
