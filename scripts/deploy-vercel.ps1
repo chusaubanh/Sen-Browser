@@ -9,7 +9,7 @@ if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
 New-Item -ItemType Directory $stage | Out-Null
 
 Copy-Item -Recurse (Join-Path $root 'website\*') $stage -Exclude '.vercel', '.env*'
-foreach ($item in 'api', 'package.json', 'vercel.json') {
+foreach ($item in 'api', 'package.json') {
     Copy-Item -Recurse (Join-Path $root "sync-vercel\$item") $stage
 }
 New-Item -ItemType Directory (Join-Path $stage '.vercel') | Out-Null

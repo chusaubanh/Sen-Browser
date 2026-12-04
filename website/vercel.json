@@ -1,0 +1,18 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    }
+  ],
+  "redirects": [
+    { "source": "/download/windows", "destination": "https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.3/SenBrowser-Setup-Windows-x64.exe", "permanent": false },
+    { "source": "/download/windows-zip", "destination": "https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-preview.2/SenBrowser-Windows-x64.zip", "permanent": false },
+    { "source": "/download/mac", "destination": "https://github.com/chusaubanh/Sen-Browser/releases/download/v0.1.0-macos-preview.1/SenBrowser-macOS-0.1.0-universal.dmg", "permanent": false },
+    { "source": "/release/windows", "destination": "https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-preview.3", "permanent": false },
+    { "source": "/release/mac", "destination": "https://github.com/chusaubanh/Sen-Browser/releases/tag/v0.1.0-macos-preview.1", "permanent": false }
+  ]
+}
