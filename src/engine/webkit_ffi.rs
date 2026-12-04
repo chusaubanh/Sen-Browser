@@ -150,6 +150,7 @@ pub struct WebKitApi {
     pub wk_script_message_get_body: unsafe extern "C" fn(WKScriptMessageRef) -> WKTypeRef,
     pub wk_view_create:
         unsafe extern "C" fn(RECT, WKPageConfigurationRef, HWND) -> WKViewRef,
+    pub wk_view_set_is_in_window: unsafe extern "C" fn(WKViewRef, bool),
     pub wk_view_get_page: unsafe extern "C" fn(WKViewRef) -> WKPageRef,
     pub wk_view_get_window: unsafe extern "C" fn(WKViewRef) -> HWND,
     pub wk_page_load_url: unsafe extern "C" fn(WKPageRef, WKURLRef),
@@ -175,6 +176,8 @@ pub struct WebKitApi {
     ),
     pub wk_page_set_page_navigation_client:
         unsafe extern "C" fn(WKPageRef, *const WKPageNavigationClientV0),
+    pub wk_page_set_custom_user_agent: unsafe extern "C" fn(WKPageRef, WKStringRef),
+    pub wk_page_copy_user_agent: unsafe extern "C" fn(WKPageRef) -> WKStringRef,
     pub wk_page_set_page_ui_client: unsafe extern "C" fn(WKPageRef, *const WKPageUIClientV6),
     pub wk_navigation_action_copy_request:
         unsafe extern "C" fn(WKNavigationActionRef) -> WKURLRequestRef,
@@ -319,6 +322,7 @@ pub fn api() -> &'static WebKitApi {
                 ),
                 wk_script_message_get_body: load_sym(&lib, b"WKScriptMessageGetBody\0"),
                 wk_view_create: load_sym(&lib, b"WKViewCreate\0"),
+                wk_view_set_is_in_window: load_sym(&lib, b"WKViewSetIsInWindow\0"),
                 wk_view_get_page: load_sym(&lib, b"WKViewGetPage\0"),
                 wk_view_get_window: load_sym(&lib, b"WKViewGetWindow\0"),
                 wk_page_load_url: load_sym(&lib, b"WKPageLoadURL\0"),
@@ -339,6 +343,8 @@ pub fn api() -> &'static WebKitApi {
                     &lib,
                     b"WKPageSetPageNavigationClient\0",
                 ),
+                wk_page_set_custom_user_agent: load_sym(&lib, b"WKPageSetCustomUserAgent\0"),
+                wk_page_copy_user_agent: load_sym(&lib, b"WKPageCopyUserAgent\0"),
                 wk_page_set_page_ui_client: load_sym(&lib, b"WKPageSetPageUIClient\0"),
                 wk_navigation_action_copy_request: load_sym(
                     &lib,

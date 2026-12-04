@@ -235,6 +235,8 @@ impl ViewRole {
 
 struct ViewClient {
     id: u64,
+    /// True while the page presents the Safari-on-macOS UA (Google sign-in hosts).
+    safari_ua: Cell<bool>,
     scope: usize,
     role: ViewRole,
     token: String,
@@ -599,7 +601,53 @@ unsafe fn navigation_is_main_frame(action: WKNavigationActionRef) -> bool {
     main
 }
 
+/// SEN_PERF=1 prints timings to stderr; used to chase page-load stalls.
+fn perf() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("SEN_PERF").is_some())
+}
+
+fn uptime_ms() -> u128 {
+    static START: OnceLock<Instant> = OnceLock::new();
+    START.get_or_init(Instant::now).elapsed().as_millis()
+}
+
+unsafe fn set_user_agent(page: WKPageRef, ua: &str) {
+    let wk = to_wk_string(ua);
+    (api().wk_page_set_custom_user_agent)(page, wk);
+    (api().wk_release)(wk);
+}
+
+/// Switch the page UA before a main-frame request leaves, and back afterwards.
+unsafe fn apply_user_agent(client: &ViewClient, page: WKPageRef, action: WKNavigationActionRef, url: &str) {
+    if client.role.is_internal() {
+        return;
+    }
+    let want_safari = features::user_agent::for_url(url) == features::user_agent::MACOS_UA;
+    if want_safari != client.safari_ua.get() && navigation_is_main_frame(action) {
+        set_user_agent(page, features::user_agent::for_url(url));
+        client.safari_ua.set(want_safari);
+        if perf() {
+            eprintln!("[perf {}ms] UA now {}", uptime_ms(), from_wk_string_owned((api().wk_page_copy_user_agent)(page)));
+        }
+    }
+}
+
 unsafe extern "C" fn on_decide_policy(
+    page: WKPageRef,
+    navigation_action: WKNavigationActionRef,
+    listener: WKFramePolicyListenerRef,
+    user_data: WKTypeRef,
+    client_info: *const std::ffi::c_void,
+) {
+    let started = perf().then(Instant::now);
+    decide_policy(page, navigation_action, listener, user_data, client_info);
+    if let Some(started) = started {
+        eprintln!("[perf {}ms] decide_policy took {:.2}ms", uptime_ms(), started.elapsed().as_secs_f64() * 1000.0);
+    }
+}
+
+unsafe fn decide_policy(
     page: WKPageRef,
     navigation_action: WKNavigationActionRef,
     listener: WKFramePolicyListenerRef,
@@ -649,6 +697,7 @@ unsafe extern "C" fn on_decide_policy(
                 return;
             }
 
+            apply_user_agent(client, page, navigation_action, &url_str);
             // WebKit may use an empty or synthetic URL for its in-memory HTML loads.
             let local_document = url_str.is_empty() || url_str == "about:blank" || url_str.starts_with("applewebdata:");
             if client.role.is_internal() && !local_document {
@@ -667,8 +716,12 @@ unsafe extern "C" fn on_decide_policy(
                 let main_frame = navigation_is_main_frame(navigation_action);
                 let page_url = if main_frame { String::new() } else { active_page_url(page) };
                 let origin_url = if web_url(&page_url) { &page_url } else { &url_str };
-                let blocked = ublock::match_navigation(&url_str, origin_url, main_frame)
-                    .unwrap_or_else(|| adblock::is_blocked_url(&url_str));
+                let ublock_started = perf().then(Instant::now);
+                let verdict = ublock::match_navigation(&url_str, origin_url, main_frame);
+                if let Some(started) = ublock_started {
+                    eprintln!("[perf {}ms] ublock main={main_frame} verdict={verdict:?} {:.2}ms {url_str:.80}", uptime_ms(), started.elapsed().as_secs_f64() * 1000.0);
+                }
+                let blocked = verdict.unwrap_or_else(|| adblock::is_blocked_url(&url_str));
                 if blocked {
                     (api().wk_frame_policy_listener_ignore)(listener);
                     if let Some(proxy) = EVENT_PROXY.get() {
@@ -721,6 +774,14 @@ fn eval_js(page: WKPageRef, script: &str) {
         );
         (api().wk_release)(wk_script);
     }
+}
+
+fn from_wk_string_owned(s: webkit_ffi::WKStringRef) -> String {
+    let out = webkit_ffi::from_wk_string(s);
+    if !s.is_null() {
+        unsafe { (api().wk_release)(s) };
+    }
+    out
 }
 
 fn load_url(page: WKPageRef, url: &str) {
@@ -981,6 +1042,7 @@ fn create_webkit_view(
     unsafe {
         let client = Box::new(ViewClient {
             id: NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed),
+            safari_ua: Cell::new(false),
             scope: store as usize,
             role,
             token: role.is_internal().then(|| format!("{:032x}", rand::random::<u128>())).unwrap_or_default(),
@@ -1016,6 +1078,8 @@ fn create_webkit_view(
         };
 
         let view = (a.wk_view_create)(bounds, cfg, parent_hwnd);
+        // Without this WebKit never treats the view as in a window, so media (YouTube video) cannot start loading.
+        (a.wk_view_set_is_in_window)(view, true);
         let page = (a.wk_view_get_page)(view);
         let hwnd = (a.wk_view_get_window)(view);
 
@@ -1043,6 +1107,12 @@ fn create_webkit_view(
             (a.wk_release)(cfg);
         }
 
+        if !role.is_internal() {
+            if perf() {
+                eprintln!("[perf {}ms] default UA: {}", uptime_ms(), from_wk_string_owned((a.wk_page_copy_user_agent)(page)));
+            }
+            set_user_agent(page, features::user_agent::WINDOWS_UA);
+        }
         if role == ViewRole::Web { downloads::register(page, store as usize); }
         WebKitViewHandle {
             scope: store as usize,
@@ -2065,6 +2135,9 @@ fn main() {
             }
             Event::UserEvent(user_event) => match user_event {
                 UserEvent::Ipc { view_id, message, page_url } => {
+                    if perf() {
+                        eprintln!("[perf {}ms] ipc view={view_id} {:.110}", uptime_ms(), format!("{message:?}"));
+                    }
                     if let Some((role, tab_id)) = state.ipc_source(&chrome, view_id) {
                         let inactive_source = tab_id.and_then(|id| state.tabs.get(&id))
                             .is_some_and(|tab| tab.workspace != state.active_workspace);

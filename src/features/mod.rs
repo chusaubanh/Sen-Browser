@@ -8,5 +8,6 @@ pub mod ram_manager;
 pub mod session;
 pub mod settings;
 pub mod sync;
+pub mod user_agent;
 pub mod ublock;
 pub mod vault;
