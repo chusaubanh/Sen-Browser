@@ -207,6 +207,8 @@ enum IpcMessage {
     ExportSyncFile { passphrase: String },
     RequestVaultView { passphrase: String },
     OpenNewTab { url: String, #[serde(default)] background: bool },
+    /// Unsaved typed input on the page: protects the tab from auto-sleep.
+    FormDirty { dirty: bool },
     PageMeta {
         title: String,
         #[serde(default)]
@@ -256,7 +258,7 @@ impl ViewRole {
             Self::Palette => matches!(msg, ClosePalette | PaletteReady | SwitchTab { .. } | OpenNewTab { .. }
                 | ToggleSplit | ToggleCompact | SleepInactive | ToggleTheme | OpenSettings
                 | OpenPasswords | OpenHistory | AutofillActive),
-            Self::Web => matches!(msg, PageMeta { .. } | AdBlocked | RequestAutofill { action: None })
+            Self::Web => matches!(msg, PageMeta { .. } | AdBlocked | FormDirty { .. } | RequestAutofill { action: None })
                 || (user_gesture && matches!(msg, RequestAutofill { .. } | AutofillPick { .. } | OpenNewTab { .. } | OpenGlance { .. } | Shortcut { .. } | CloseOverlays)),
             Self::Glance => matches!(msg, CloseOverlays),
         }
@@ -425,6 +427,8 @@ struct Tab {
     favicon: String,
     loading: bool,
     sleeping: bool,
+    /// Page reported typed-but-unsaved input (see TAB_INIT_SCRIPT); such tabs are never slept.
+    form_dirty: bool,
     last_active: Instant,
     wk: Option<WebKitViewHandle>,
 }
@@ -1518,6 +1522,7 @@ fn open_tab(window: &Window, state: &mut BrowserState, target: Option<&str>, act
         favicon: String::new(),
         loading: false,
         sleeping: wk.is_none(),
+        form_dirty: false,
         last_active: Instant::now(),
         wk,
     };
@@ -1545,6 +1550,7 @@ fn adopt_popup(state: &mut BrowserState, opener_view: u64, wk: WebKitViewHandle)
         favicon: String::new(),
         loading: true,
         sleeping: false,
+        form_dirty: false,
         last_active: Instant::now(),
         wk: Some(wk),
     });
@@ -1634,7 +1640,8 @@ fn close_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
 
 fn hibernate_other_workspaces(state: &mut BrowserState) {
     for tab in state.tabs.values_mut() {
-        if tab.workspace != state.active_workspace && tab.url != NEWTAB_URL && !tab.sleeping {
+        // Switching workspace must not stop music or drop typed text; those tabs stay alive (hidden).
+        if tab.workspace != state.active_workspace && tab.url != NEWTAB_URL && !tab.sleeping && !tab_is_busy(tab) {
             state.retiring_views.extend(tab.wk.take());
             tab.sleeping = true;
             tab.loading = false;
@@ -1642,19 +1649,30 @@ fn hibernate_other_workspaces(state: &mut BrowserState) {
     }
 }
 
-fn sleep_inactive_tabs(state: &mut BrowserState, force_all_background: bool) {
+/// Playing audio / in a call, or holding unsaved typed input.
+fn tab_is_busy(tab: &Tab) -> bool {
+    tab.form_dirty || tab.wk.as_ref().is_some_and(|view| webkit_ffi::page_is_playing_or_capturing(view.page))
+}
+
+/// `force_all_background` is the user's "sleep all": it ignores the idle timeout but, like the
+/// timer, never touches busy tabs (silent data loss is worse than a few MB of RAM).
+fn sleep_inactive_tabs(state: &mut BrowserState, force_all_background: bool, memory_load: Option<u32>) {
     let now = Instant::now();
-    for (&id, tab) in state.tabs.iter_mut() {
-        let is_active = id == state.active_id || Some(id) == state.split_tab_id;
-        let is_newtab = tab.url == NEWTAB_URL;
-        let should_sleep = if force_all_background {
-            !is_active && !tab.sleeping && !is_newtab
-        } else {
-            state
-                .ram_manager
-                .should_hibernate(is_active, tab.sleeping, is_newtab, tab.last_active, now)
-        };
-        if should_sleep {
+    let facts: Vec<ram_manager::TabFacts> = state.tabs.iter().map(|(&id, tab)| ram_manager::TabFacts {
+        id,
+        is_active: id == state.active_id || Some(id) == state.split_tab_id,
+        is_sleeping: tab.sleeping,
+        is_newtab: tab.url == NEWTAB_URL,
+        busy: tab_is_busy(tab),
+        idle: now.saturating_duration_since(tab.last_active),
+    }).collect();
+    let ids: Vec<u64> = if force_all_background {
+        facts.iter().filter(|t| t.evictable()).map(|t| t.id).collect()
+    } else {
+        state.ram_manager.tabs_to_sleep(memory_load, &facts)
+    };
+    for id in ids {
+        if let Some(tab) = state.tabs.get_mut(&id) {
             tab.wk = None; // Drops WKViewRef -> releases WebKit resources
             tab.sleeping = true;
             tab.loading = false;
@@ -1678,6 +1696,7 @@ fn navigate_active(window: &Window, state: &mut BrowserState, raw_url: &str) {
         let reuse_view = role == ViewRole::Web
             && tab.wk.as_ref().is_some_and(|view| view.client.role == ViewRole::Web);
         tab.url = url.clone();
+        tab.form_dirty = false; // user navigated away on purpose; PageMeta would see the same URL
         tab.last_active = Instant::now();
         tab.title = match role {
             ViewRole::NewTab => "New Tab".to_string(),
@@ -1921,6 +1940,7 @@ fn insert_session_workspace(state: &mut BrowserState, name: &str, workspace: Wor
             favicon: String::new(),
             loading: false,
             sleeping: true,
+            form_dirty: false,
             last_active: if Some(index) == active { now } else { inactive },
             wk: None,
         });
@@ -2313,6 +2333,7 @@ fn main() {
         .expect("Failed to create window");
     WINDOW_HWND.store(window.hwnd() as isize, Ordering::Relaxed);
     let shared_ctx = unsafe { (api().wk_context_create)() };
+    webkit_ffi::tune_context(shared_ctx);
     downloads::install(shared_ctx, window.hwnd() as HWND);
 
     let chrome = create_webkit_view(
@@ -2339,6 +2360,7 @@ fn main() {
     focus_active_tab(&state);
 
     let mut last_ram_check = Instant::now();
+    let mut last_gc: Option<Instant> = None;
     let mut last_perf_print = Instant::now();
 
     event_loop.run(move |event, _, control_flow| {
@@ -2359,9 +2381,15 @@ fn main() {
 
         if last_ram_check.elapsed().as_secs() >= 30 {
             last_ram_check = Instant::now();
+            let memory_load = ram_manager::memory_load_percent();
             if state.settings.auto_sleep_tabs {
-                sleep_inactive_tabs(&mut state, false);
+                sleep_inactive_tabs(&mut state, false, memory_load);
                 state.sync_ui(&chrome);
+            }
+            if memory_load.is_some_and(|load| load >= ram_manager::PRESSURE_LOAD_PCT)
+                && ram_manager::gc_due(&mut last_gc, Instant::now())
+            {
+                webkit_ffi::collect_garbage(state.shared_ctx);
             }
         }
 
@@ -2550,7 +2578,7 @@ fn main() {
                                 }
                             }
                             IpcMessage::SleepInactive => {
-                                sleep_inactive_tabs(&mut state, true);
+                                sleep_inactive_tabs(&mut state, true, None);
                             }
                             IpcMessage::ToggleAdblock => {
                                 let mut config = state.settings.clone();
@@ -3097,7 +3125,8 @@ fn main() {
                             IpcMessage::PageMeta { title, favicon, loading } => {
                                 if let Some(tab) = tab_id.and_then(|id| state.tabs.get_mut(&id)) {
                                     if web_url(&page_url) || page_url.starts_with("file://") {
-                                        let changed = tab.url != page_url || (!title.is_empty() && tab.title != title);
+                                        let new_document = tab.url != page_url;
+                                        let changed = new_document || (!title.is_empty() && tab.title != title);
                                         tab.url = page_url.clone();
                                         if !title.is_empty() {
                                             tab.title = title.clone();
@@ -3105,6 +3134,11 @@ fn main() {
                                         tab.favicon = if web_url(&favicon) { favicon } else { String::new() };
                                         tab.loading = loading;
                                         if loading {
+                                            // Cleared only for a different URL: beforeunload sends loading=true on the same URL too (cancelled navigation, download).
+                                            // Same-URL reloads rely on the pagehide message; if that is lost the flag errs on the protective side.
+                                            if new_document {
+                                                tab.form_dirty = false;
+                                            }
                                             // New documents start with the script default (true); push the live setting.
                                             if let Some(wk) = &tab.wk {
                                                 eval_js(wk.page, &format!("window.__senAdblockEnabled = {};", state.adblock_enabled.load(Ordering::Relaxed)));
@@ -3119,6 +3153,11 @@ fn main() {
                                             state.schedule_session_save();
                                         }
                                     }
+                                }
+                            }
+                            IpcMessage::FormDirty { dirty } => {
+                                if let Some(tab) = tab_id.and_then(|id| state.tabs.get_mut(&id)) {
+                                    tab.form_dirty = dirty;
                                 }
                             }
                             IpcMessage::AdBlocked => {
@@ -3395,6 +3434,8 @@ mod tests {
         assert!(!ViewRole::Web.allows(&preview, false));
         assert!(ViewRole::Web.allows(&preview, true));
         assert!(!ViewRole::Web.allows(&IpcMessage::PaletteReady, true));
+        let dirty: IpcMessage = serde_json::from_str(r#"{"type":"form_dirty","dirty":true}"#).unwrap();
+        assert!(ViewRole::Web.allows(&dirty, false) && !ViewRole::Chrome.allows(&dirty, true));
         assert!(ViewRole::Chrome.allows(&IpcMessage::WindowClose, false));
         assert!(!ViewRole::Web.allows(&IpcMessage::WindowClose, true));
         assert!(ViewRole::Glance.allows(&IpcMessage::CloseOverlays, false));

@@ -198,6 +198,48 @@ pub struct WebKitApi {
     pub wk_url_copy_string: unsafe extern "C" fn(WKURLRef) -> WKStringRef,
     pub wk_retain: unsafe extern "C" fn(WKTypeRef),
     pub wk_release: unsafe extern "C" fn(WKTypeRef),
+    /// Smart Memory (all optional, a missing export just disables that feature).
+    /// WKPagePrivate.h: `WKMediaState WKPageGetMediaState(WKPageRef)`.
+    pub wk_page_get_media_state: Option<unsafe extern "C" fn(WKPageRef) -> u32>,
+    /// WKContext.h: `WKCacheModel WKContextGetCacheModel(WKContextRef)`.
+    pub wk_context_get_cache_model: Option<unsafe extern "C" fn(WKContextRef) -> u32>,
+    /// WKContext.h: `void WKContextSetCacheModel(WKContextRef, WKCacheModel)`.
+    pub wk_context_set_cache_model: Option<unsafe extern "C" fn(WKContextRef, u32)>,
+    /// WKContext.h: `void WKContextGarbageCollectJavaScriptObjects(WKContextRef)`.
+    pub wk_context_gc: Option<unsafe extern "C" fn(WKContextRef)>,
+}
+
+/// WKMediaState flags (WKPagePrivate.h): playing audio, active mic, active camera.
+const MEDIA_PLAYING_AUDIO: u32 = 1 << 0;
+const MEDIA_ACTIVE_AUDIO_CAPTURE: u32 = 1 << 2;
+const MEDIA_ACTIVE_VIDEO_CAPTURE: u32 = 1 << 3;
+/// WKContext.h: kWKCacheModelPrimaryWebBrowser.
+const CACHE_MODEL_PRIMARY_WEB_BROWSER: u32 = 2;
+
+/// True while the page plays sound or is in a call (mic/camera capture). False if WebKit cannot say.
+pub fn page_is_playing_or_capturing(page: WKPageRef) -> bool {
+    let Some(get_state) = api().wk_page_get_media_state else { return false };
+    let state: u32 = unsafe { get_state(page) };
+    state & (MEDIA_PLAYING_AUDIO | MEDIA_ACTIVE_AUDIO_CAPTURE | MEDIA_ACTIVE_VIDEO_CAPTURE) != 0
+}
+
+/// One-time engine tuning at context creation: browser cache model (turning prewarm off was measured: no RAM saving, so not applied).
+pub fn tune_context(ctx: WKContextRef) {
+    let a = api();
+    unsafe {
+        if let (Some(get), Some(set)) = (a.wk_context_get_cache_model, a.wk_context_set_cache_model) {
+            if get(ctx) != CACHE_MODEL_PRIMARY_WEB_BROWSER {
+                set(ctx, CACHE_MODEL_PRIMARY_WEB_BROWSER);
+            }
+        }
+    }
+}
+
+/// Ask the engine to collect JS garbage now (WebProcesses release unreachable objects).
+pub fn collect_garbage(ctx: WKContextRef) {
+    if let Some(gc) = api().wk_context_gc {
+        unsafe { gc(ctx) };
+    }
 }
 
 unsafe impl Send for WebKitApi {}
@@ -393,6 +435,10 @@ pub fn api() -> &'static WebKitApi {
                 wk_url_copy_string: load_sym(&lib, b"WKURLCopyString\0"),
                 wk_retain: load_sym(&lib, b"WKRetain\0"),
                 wk_release: load_sym(&lib, b"WKRelease\0"),
+                wk_page_get_media_state: lib.get(b"WKPageGetMediaState\0").ok().map(|s| *s),
+                wk_context_get_cache_model: lib.get(b"WKContextGetCacheModel\0").ok().map(|s| *s),
+                wk_context_set_cache_model: lib.get(b"WKContextSetCacheModel\0").ok().map(|s| *s),
+                wk_context_gc: lib.get(b"WKContextGarbageCollectJavaScriptObjects\0").ok().map(|s| *s),
                 _lib: lib,
             }
         }

@@ -124,6 +124,35 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   window.addEventListener('beforeunload', () => syncMeta(true));
 
+  // --- Report unsaved typed input so the tab is not auto-slept (posts only when the state flips) ---
+  const __senDirty = new Set();
+  let __senDirtyState = false;
+  let __senDirtyTimer = 0;
+  const __senTyped = (el) => ((el.isContentEditable ? el.textContent : el.value) || '').length > 0;
+  const __senDirtyReport = () => {
+    __senDirtyTimer = 0;
+    for (const el of __senDirty) if (!el.isConnected || !__senTyped(el)) __senDirty.delete(el);
+    const now = __senDirty.size > 0;
+    if (now !== __senDirtyState) { __senDirtyState = now; post({ type: 'form_dirty', dirty: now }); }
+    // Re-check while dirty: scripts can clear a field (sent chat message) without an input event.
+    if (now && !__senDirtyTimer) __senDirtyTimer = setTimeout(__senDirtyReport, 10000);
+  };
+  document.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    const el = e.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable)) return;
+    if (el.tagName === 'INPUT' && !['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes((el.type || 'text').toLowerCase())) return;
+    __senDirty.add(el);
+    if (__senDirtyTimer) clearTimeout(__senDirtyTimer);
+    __senDirtyTimer = setTimeout(__senDirtyReport, 300);
+  }, true);
+  document.addEventListener('submit', (e) => {
+    if (!e.isTrusted) return;
+    for (const el of __senDirty) if (el.form === e.target) __senDirty.delete(el);
+    __senDirtyReport();
+  }, true);
+  window.addEventListener('pagehide', () => { __senDirty.clear(); __senDirtyReport(); });
+
   // --- Auto-request password autofill / account picker when a login form is focused or loaded ---
   const isLoginField = (el) => {
     if (!el || el.tagName !== 'INPUT' || el.disabled || el.readOnly) return false;
