@@ -1177,7 +1177,12 @@ fn create_tab(window: &Window, state: &mut BrowserState, target: Option<&str>) {
     open_tab(window, state, target, true);
 }
 
-/// `activate = false` adds the tab to the strip and starts loading it without switching to it.
+/// Host-only title for a tab that has not loaded yet.
+fn sleeping_tab_title(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_else(|| url.to_string())
+}
+
+/// `activate = false` adds a sleeping tab to the strip; it loads when the user switches to it.
 fn open_tab(window: &Window, state: &mut BrowserState, target: Option<&str>, activate: bool) {
     let tab_id = state.next_id;
     state.next_id += 1;
@@ -1192,14 +1197,15 @@ fn open_tab(window: &Window, state: &mut BrowserState, target: Option<&str>, act
             }
         });
 
-    let wk = spawn_tab_webview(
+    // Background tabs stay asleep (no view) until switch_tab wakes them, like restored tabs.
+    let wk = activate.then(|| spawn_tab_webview(
         window,
         state.shared_ctx,
         state.workspace_stores.store(&state.active_workspace),
         &initial_url,
         state.settings.background_cpu_limit,
         state.dark_mode,
-    );
+    ));
     let title = if initial_url == NEWTAB_URL {
         "New Tab".to_string()
     } else if initial_url == SETTINGS_URL {
@@ -1208,6 +1214,8 @@ fn open_tab(window: &Window, state: &mut BrowserState, target: Option<&str>, act
         "Passwords".to_string()
     } else if initial_url == HISTORY_URL {
         "History".to_string()
+    } else if !activate {
+        sleeping_tab_title(&initial_url)
     } else {
         initial_url.clone()
     };
@@ -1218,9 +1226,9 @@ fn open_tab(window: &Window, state: &mut BrowserState, target: Option<&str>, act
         url: initial_url,
         favicon: String::new(),
         loading: false,
-        sleeping: false,
+        sleeping: wk.is_none(),
         last_active: Instant::now(),
-        wk: Some(wk),
+        wk,
     };
 
     state.tabs.insert(tab_id, tab);
@@ -2954,6 +2962,13 @@ mod tests {
         let last = format!("https://example.com/{}", CLOSED_TABS_MAX + 4);
         assert_eq!(stack.pop(), Some((last, "Work".to_string())));
         assert_eq!(stack.0[0].0, "https://example.com/5");
+    }
+
+    #[test]
+    fn sleeping_tab_title_is_the_host() {
+        assert_eq!(sleeping_tab_title("https://www.example.com/a?b=1"), "www.example.com");
+        assert_eq!(sleeping_tab_title("sen://newtab"), "newtab");
+        assert_eq!(sleeping_tab_title("not a url"), "not a url");
     }
 
     #[test]

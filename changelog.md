@@ -40,7 +40,7 @@
 
 - **2026-12-04:**
   - Sửa một số lỗi logic trong đồng bộ vault, tự điền mật khẩu, bộ cài Rust, cầu nối MCP, adblock và nhập CSV (nhánh `fix/logic-holes`). Ghi chú chi tiết lưu cục bộ trong `SECURITY-NOTES.local.md` cho tới khi phát hành.
-  - Viết lại cách dùng tab và cửa sổ: chỉ chạy một tiến trình (`src/single_instance.rs`, mutex + named pipe; link mở từ app khác thành tab mới trong cửa sổ đang chạy), `window.open` mở thành tab mới qua `WKPageUIClientV6`, chuột giữa đóng tab và mở link ở tab nền, Ctrl+click / Ctrl+Shift+click, nút chuột Back/Forward, Ctrl+Shift+T, Ctrl+1–9, Ctrl+PageUp/PageDown, Ctrl+N, F6.
+  - Viết lại cách dùng tab và cửa sổ: chỉ chạy một tiến trình (`src/single_instance.rs`, mutex + named pipe; link mở từ app khác thành tab mới trong cửa sổ đang chạy), `window.open` mở thành tab mới qua `WKPageUIClientV6`, chuột giữa đóng tab và mở link ở tab nền (tab nền ngủ tới khi được mở), Ctrl+click / Ctrl+Shift+click, nút chuột Back/Forward, Ctrl+Shift+T, Ctrl+1–9, Ctrl+PageUp/PageDown, Ctrl+N, F6.
   - Sửa trang tải xuống trên Vercel bị 404: `website/` và `sync-vercel/` cùng trỏ về project `sen-browser`, lần deploy API đã ghi đè trang web. Thêm `scripts/deploy-vercel.ps1` để luôn deploy cả hai cùng lúc.
 - **2026-12-03:**
   - Đọc toàn bộ mã nguồn và lập chỉ mục CodeGraph 0.9.6 (`.codegraph/`, 40 file, 809 node, 2.203 cạnh). Bản đồ hệ thống nằm ở `ARCHITECTURE.md`.
