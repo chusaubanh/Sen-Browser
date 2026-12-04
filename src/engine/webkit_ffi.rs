@@ -196,6 +196,7 @@ pub struct WebKitApi {
         unsafe extern "C" fn(WKStringRef, *mut c_char, usize) -> usize,
     pub wk_url_create_with_utf8_cstring: unsafe extern "C" fn(*const c_char) -> WKURLRef,
     pub wk_url_copy_string: unsafe extern "C" fn(WKURLRef) -> WKStringRef,
+    pub wk_retain: unsafe extern "C" fn(WKTypeRef),
     pub wk_release: unsafe extern "C" fn(WKTypeRef),
 }
 
@@ -390,6 +391,7 @@ pub fn api() -> &'static WebKitApi {
                 wk_string_get_utf8_cstring: load_sym(&lib, b"WKStringGetUTF8CString\0"),
                 wk_url_create_with_utf8_cstring: load_sym(&lib, b"WKURLCreateWithUTF8CString\0"),
                 wk_url_copy_string: load_sym(&lib, b"WKURLCopyString\0"),
+                wk_retain: load_sym(&lib, b"WKRetain\0"),
                 wk_release: load_sym(&lib, b"WKRelease\0"),
                 _lib: lib,
             }

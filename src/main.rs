@@ -63,6 +63,37 @@ thread_local! {
     /// Pages WebKit asked us to create (window.open); the event loop turns them into tabs.
     static POPUP_VIEWS: std::cell::RefCell<Vec<(u64, WebKitViewHandle)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
+thread_local! {
+    /// Navigation policy decisions waiting for the uBlock worker (UI thread only).
+    static PENDING_NAV: std::cell::RefCell<ublock::Pending<PendingNav>> = const { std::cell::RefCell::new(ublock::Pending::new()) };
+}
+const NAV_DECISION_DEADLINE: std::time::Duration = std::time::Duration::from_millis(250);
+
+struct PendingNav {
+    listener: WKFramePolicyListenerRef,
+    download: bool,
+}
+
+/// Answer a retained listener once and release it. A late or timed-out answer allows the navigation.
+unsafe fn finish_nav(nav: PendingNav, blocked: bool) {
+    let a = api();
+    if blocked {
+        (a.wk_frame_policy_listener_ignore)(nav.listener);
+    } else if nav.download {
+        (a.download)(nav.listener);
+    } else {
+        (a.wk_frame_policy_listener_use)(nav.listener);
+    }
+    (a.wk_release)(nav.listener);
+}
+
+fn sweep_pending_navs() {
+    let late = PENDING_NAV.with(|p| p.borrow_mut().expire(Instant::now()));
+    for nav in late {
+        unsafe { finish_nav(nav, false) };
+    }
+}
+
 const IPC_TOKEN_PLACEHOLDER: &str = "__SEN_IPC_TOKEN__";
 
 #[derive(Debug)]
@@ -71,6 +102,8 @@ enum UserEvent {
     DownloadsChanged,
     Ipc { view_id: u64, message: IpcMessage, page_url: String },
     AdBlocked,
+    /// uBlock worker answered a navigation policy decision.
+    PolicyVerdict { id: u64, blocked: bool },
     ImportFinished(Result<CompletedImport, String>),
     AgentAction(agent::Request),
     AgentPage(agent_ui::PageRead, Result<String, String>),
@@ -301,6 +334,11 @@ impl WebKitViewHandle {
 impl Drop for WebKitViewHandle {
     fn drop(&mut self) {
         downloads::unregister(self.page);
+        // The page is going away: release its undecided listeners without answering them.
+        let gone = PENDING_NAV.with(|p| p.borrow_mut().drop_view(self.client.id));
+        for nav in gone {
+            unsafe { (api().wk_release)(nav.listener) };
+        }
         self.loading_cover = None;
         if !self.ucc.is_null() {
             // The callback context points into `client`; stop late messages before it is freed.
@@ -842,12 +880,29 @@ unsafe fn decide_policy(
                 let main_frame = navigation_is_main_frame(navigation_action);
                 let page_url = if main_frame { String::new() } else { active_page_url(page) };
                 let origin_url = if web_url(&page_url) { &page_url } else { &url_str };
-                let ublock_started = perf().then(Instant::now);
-                let verdict = ublock::match_navigation(&url_str, origin_url, main_frame);
-                if let Some(started) = ublock_started {
-                    eprintln!("[perf {}ms] ublock main={main_frame} verdict={verdict:?} {:.2}ms {url_str:.80}", uptime_ms(), started.elapsed().as_secs_f64() * 1000.0);
+                // The download decision does not depend on the verdict; blocking still wins over it.
+                let download = client.role == ViewRole::Web && (api().should_download)(navigation_action);
+                (api().wk_retain)(listener);
+                let id = PENDING_NAV.with(|p| {
+                    p.borrow_mut().insert(client.id, Instant::now() + NAV_DECISION_DEADLINE, PendingNav { listener, download })
+                });
+                let queued = ublock::match_navigation_async(
+                    &url_str,
+                    origin_url,
+                    main_frame,
+                    Box::new(move |blocked| {
+                        if let Some(proxy) = EVENT_PROXY.get() {
+                            let _ = proxy.send_event(UserEvent::PolicyVerdict { id, blocked });
+                        }
+                    }),
+                );
+                if queued {
+                    return;
                 }
-                let blocked = verdict.unwrap_or_else(|| adblock::is_blocked_url(&url_str));
+                // Worker missing, not ready or busy: built-in list, decided right here.
+                PENDING_NAV.with(|p| p.borrow_mut().answer(id));
+                (api().wk_release)(listener);
+                let blocked = adblock::is_blocked_url(&url_str);
                 if blocked {
                     (api().wk_frame_policy_listener_ignore)(listener);
                     if let Some(proxy) = EVENT_PROXY.get() {
@@ -2287,7 +2342,11 @@ fn main() {
     let mut last_perf_print = Instant::now();
 
     event_loop.run(move |event, _, control_flow| {
+        sweep_pending_navs();
         *control_flow = ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_secs(30));
+        if let (Some(due), ControlFlow::WaitUntil(wake)) = (PENDING_NAV.with(|p| p.borrow().next_deadline()), &mut *control_flow) {
+            *wake = (*wake).min(due);
+        }
         let _timer = perf().then(|| EventTimer(perf_kind(&event), Instant::now()));
         if perf() && last_perf_print.elapsed().as_secs() >= 10 {
             last_perf_print = Instant::now();
@@ -3190,6 +3249,18 @@ fn main() {
                 UserEvent::AdBlocked => {
                     state.blocked_count += 1;
                     state.sync_ui(&chrome);
+                }
+                UserEvent::PolicyVerdict { id, blocked } => {
+                    if let Some(nav) = PENDING_NAV.with(|p| p.borrow_mut().answer(id)) {
+                        unsafe { finish_nav(nav, blocked) };
+                        if perf() {
+                            eprintln!("[perf {}ms] policy verdict blocked={blocked}", uptime_ms());
+                        }
+                        if blocked {
+                            state.blocked_count += 1;
+                            state.sync_ui(&chrome);
+                        }
+                    }
                 }
             },
             _ => {}
