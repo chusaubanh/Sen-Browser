@@ -117,6 +117,18 @@
           </article>
         </li>
         <li>
+          <article class="feature">
+            <div class="feature-art shield-art" aria-hidden="true">
+              <div class="mini-sheet shield-sheet">
+                <span class="mini-pill">Mật khẩu</span>
+                <strong>Khóa bằng cụm mật khẩu</strong>
+                <span class="mini-line"></span><span class="mini-line short"></span>
+              </div>
+            </div>
+            <div class="feature-copy"><h3>Mật khẩu</h3><p>Lưu tài khoản trong kho mã hóa, có trình tạo mật khẩu và nhập, xuất CSV.</p></div>
+          </article>
+        </li>
+        <li>
           <article class="feature" id="workspaces">
             <div class="feature-art work-art" aria-hidden="true">
               <div class="mini-sheet work-sheet">
@@ -140,7 +152,7 @@
       <div class="shell memory-layout">
         <div>
           <h2 id="memory-title">Tab ngủ hoạt động ra sao?</h2>
-          <p>Tab đang xem vẫn hoạt động. Sau thời gian chờ, Sen có thể giải phóng trang của các tab nền và tải lại trang khi bạn chọn tab đó.</p>
+          <p>Tab đang xem vẫn hoạt động. Sau thời gian chờ, Sen có thể giải phóng trang của các tab nền và tải lại trang khi bạn chọn tab đó. Liên kết mở trong tab nền sẽ ngủ sẵn cho đến khi bạn mở tab.</p>
         </div>
         <div class="memory-demo">
           <div class="demo-controls" role="group" aria-label="Thử chế độ ngủ" hidden>
@@ -173,7 +185,15 @@
           <div><dt>Mở Split View</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd></dd></div>
           <div><dt>Bật hoặc tắt chế độ gọn</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>C</kbd></dd></div>
           <div><dt>Cho tab không hoạt động ngủ</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>S</kbd></dd></div>
+          <div><dt>Mở lại tab vừa đóng</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>T</kbd></dd></div>
+          <div><dt>Chuyển đến tab thứ 1–8</dt><dd><kbd>Ctrl</kbd><kbd>1–8</kbd></dd></div>
+          <div><dt>Chuyển đến tab cuối</dt><dd><kbd>Ctrl</kbd><kbd>9</kbd></dd></div>
+          <div><dt>Tab trước hoặc tab sau</dt><dd><kbd>Ctrl</kbd><kbd>PgUp / PgDn</kbd></dd></div>
+          <div><dt>Mở lịch sử</dt><dd><kbd>Ctrl</kbd><kbd>H</kbd></dd></div>
+          <div><dt>Điền mật khẩu đã lưu</dt><dd><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>F</kbd></dd></div>
+          <div><dt>Chọn thanh địa chỉ</dt><dd><kbd>F6</kbd></dd></div>
         </dl>
+        <p>Nhấn chuột giữa vào tab để đóng. Nhấn chuột giữa hoặc Ctrl+nhấp vào liên kết để mở trong tab nền. Hai nút lùi và tiến của chuột cũng dùng được.</p>
       </div>
     </section>
 
@@ -200,8 +220,11 @@
       <div>
         <details><summary>Khi nào tab chuyển sang chế độ ngủ?</summary><p>Sen có thể giải phóng trang của tab không hoạt động. Bạn có thể chọn thời gian chờ hoặc tắt tính năng trong Settings. Khi bạn quay lại một tab đang ngủ, Sen tải lại trang đó.</p></details>
         <details><summary>Tab ngủ giải phóng bao nhiêu RAM trong bài thử?</summary><p>Trên một máy Windows 11 với tám trang thử cục bộ, trung vị bộ nhớ vật lý riêng của Sen giảm từ 288 MiB xuống 90 MiB sau khi cho bảy tab ngủ. Qua ba lượt đo, mức giảm trung vị khoảng 69%, so với khoảng 3% ở các lượt giữ nguyên mọi tab. Kết quả thay đổi theo các trang bạn mở.</p><p><a href="https://github.com/chusaubanh/Sen-Browser/blob/main/review-report.md">Xem cách đo và kết quả chi tiết</a></p></details>
-        <details><summary>Bộ cài Windows nặng bao nhiêu?</summary><p>Bộ cài Preview 3 khoảng 3,6 MB và tự tải khoảng 65 MB WebKit trong lúc cài. Dung lượng trên ổ đĩa sẽ lớn hơn sau khi giải nén.</p></details>
-        <details><summary>Vì sao Windows chặn bộ cài?</summary><p>Preview 3 chưa có chữ ký số. Trên Windows 11, Smart App Control có thể chặn bộ cài vì Windows chưa xác minh được nhà phát hành. Bản phát hành có chữ ký đang chờ chứng chỉ ký mã. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview">Tìm hiểu về Smart App Control</a></p></details>
+        <details><summary>Bộ cài Windows nặng bao nhiêu?</summary><p>Bộ cài Preview 4 khoảng 70 MB và đã kèm sẵn WebKit nên khi cài không phải tải thêm gì. Dung lượng trên ổ đĩa sẽ lớn hơn sau khi giải nén.</p></details>
+        <details><summary>Vì sao Windows chặn bộ cài?</summary><p>Preview 4 chưa có chữ ký số. Trên Windows 11, Smart App Control có thể chặn bộ cài vì Windows chưa xác minh được nhà phát hành. Bản phát hành có chữ ký đang chờ chứng chỉ ký mã. <a href="https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/overview">Tìm hiểu về Smart App Control</a></p></details>
+        <details><summary>Sen điền mật khẩu tự động như thế nào?</summary><p>Trên biểu mẫu đăng nhập https, Sen hiện danh sách tên đăng nhập đã lưu cho trang đó. Mật khẩu chỉ được điền khi bạn bấm chọn một tài khoản, không được đặt sẵn trong trang. <kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>F</kbd> điền cho trang đang mở. Quản lý kho tại <code>sen://passwords</code>; kho tự khóa sau hai phút không dùng.</p></details>
+        <details><summary>Sen có lưu lịch sử duyệt web không?</summary><p>Có. Mở <code>sen://history</code> hoặc nhấn <kbd>Ctrl</kbd> <kbd>H</kbd>. Ô tìm kiếm ở trang New Tab gợi ý từ lịch sử và dấu trang của bạn.</p></details>
+        <details><summary>Có đặt Sen làm trình duyệt mặc định được không?</summary><p>Được, dùng nút Set as Default trong Settings. Khi đó liên kết mở từ ứng dụng khác sẽ thành một tab mới trong cửa sổ Sen đang chạy. Trang yêu cầu mở cửa sổ mới, như cửa sổ đăng nhập, cũng mở thành tab.</p></details>
         <details><summary>Có chuyển tab sang máy khác được không?</summary><p>Trên Windows, bạn có thể tự thiết lập Sen Sync Server. Dùng Push Sync trên máy cũ, Pull Sync trên máy mới, rồi mở workspace đã lưu từ danh sách thiết bị.</p></details>
       </div>
     </section>
@@ -213,7 +236,7 @@
       <div class="install-platforms">
         <div class="install-platform">
           <h3>Windows 10 và 11 (x64)</h3>
-          <p>Preview 3 tự tải WebKit trong lúc cài. Smart App Control có thể chặn bộ cài chưa ký số.</p>
+          <p>Preview 4 đã kèm sẵn WebKit, cài không cần tải thêm. Smart App Control có thể chặn bộ cài chưa ký số.</p>
           <div class="install-links">
             <a class="button" data-download-platform="windows" href="/download/windows">Tải bộ cài Windows</a>
             <a href="/download/windows-zip">Bản portable</a>
