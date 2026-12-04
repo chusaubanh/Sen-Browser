@@ -126,6 +126,8 @@ pub struct WebKitApi {
     pub wk_page_configuration_set_background_cpu_limit:
         unsafe extern "C" fn(WKPageConfigurationRef, c_double),
     pub wk_preferences_create: unsafe extern "C" fn() -> WKPreferencesRef,
+    /// Optional toggles used by SEN_PERF experiments.
+    pub wk_preferences_set_bool: [(&'static str, Option<unsafe extern "C" fn(WKPreferencesRef, bool)>); 7],
     pub wk_user_content_controller_create: unsafe extern "C" fn() -> WKUserContentControllerRef,
     pub wk_user_content_controller_add_user_script:
         unsafe extern "C" fn(WKUserContentControllerRef, WKUserScriptRef),
@@ -302,6 +304,15 @@ pub fn api() -> &'static WebKitApi {
                     b"WKPageConfigurationSetBackgroundCPULimit\0",
                 ),
                 wk_preferences_create: load_sym(&lib, b"WKPreferencesCreate\0"),
+                wk_preferences_set_bool: [
+                    ("MediaSource", lib.get(b"WKPreferencesSetMediaSourceEnabled\0").ok().map(|s| *s)),
+                    ("Autoplay", lib.get(b"WKPreferencesSetMediaPlaybackRequiresUserGesture\0").ok().map(|s| *s)),
+                    ("WebM", lib.get(b"WKPreferencesSetWebMParserEnabled\0").ok().map(|s| *s)),
+                    ("MediaCapabilities", lib.get(b"WKPreferencesSetMediaCapabilitiesEnabled\0").ok().map(|s| *s)),
+                    ("AccelComp", lib.get(b"WKPreferencesSetAcceleratedCompositingEnabled\0").ok().map(|s| *s)),
+                    ("Accel2D", lib.get(b"WKPreferencesSetAccelerated2DCanvasEnabled\0").ok().map(|s| *s)),
+                    ("ThreadScroll", lib.get(b"WKPreferencesSetThreadedScrollingEnabled\0").ok().map(|s| *s)),
+                ],
                 wk_user_content_controller_create: load_sym(
                     &lib,
                     b"WKUserContentControllerCreate\0",

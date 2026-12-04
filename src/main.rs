@@ -505,6 +505,7 @@ impl BrowserState {
     }
 
     fn save_local_session(&mut self) {
+        let _p = part("save_session");
         self.session_save_due = None;
         let current = self.snapshot_session(true);
         if self.local_session.session == current {
@@ -545,6 +546,7 @@ impl BrowserState {
     }
 
     fn sync_ui(&self, chrome: &WebKitViewHandle) {
+        let _p = part("sync_ui");
         let mut sleeping_count = 0;
         let tabs: Vec<TabState> = self
             .order
@@ -611,6 +613,72 @@ unsafe fn navigation_is_main_frame(action: WKNavigationActionRef) -> bool {
     let main = is_main_frame(frame);
     (api().wk_release)(frame);
     main
+}
+
+thread_local! {
+    static PERF_PARTS: std::cell::RefCell<Vec<(&'static str, f64)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static PERF_STATS: std::cell::RefCell<HashMap<String, (u64, f64, f64)>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Times a section of the UI thread under SEN_PERF; the sections are listed when an event runs long.
+struct Part(&'static str, Option<Instant>);
+
+fn part(label: &'static str) -> Part {
+    Part(label, perf().then(Instant::now))
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        if let Some(start) = self.1 {
+            PERF_PARTS.with(|parts| parts.borrow_mut().push((self.0, start.elapsed().as_secs_f64() * 1000.0)));
+        }
+    }
+}
+
+/// One event-loop iteration: counts it per kind, and logs it with its sections when slower than 8 ms.
+struct EventTimer(String, Instant);
+
+impl Drop for EventTimer {
+    fn drop(&mut self) {
+        let ms = self.1.elapsed().as_secs_f64() * 1000.0;
+        let parts = PERF_PARTS.with(|parts| std::mem::take(&mut *parts.borrow_mut()));
+        if ms > 8.0 {
+            let detail: Vec<String> = parts.iter().map(|(label, ms)| format!("{label}={ms:.1}")).collect();
+            eprintln!("[perf {}ms] SLOW event {} {ms:.1}ms [{}]", uptime_ms(), self.0, detail.join(" "));
+        }
+        PERF_STATS.with(|stats| {
+            let mut stats = stats.borrow_mut();
+            let entry = stats.entry(std::mem::take(&mut self.0)).or_default();
+            entry.0 += 1;
+            entry.1 += ms;
+            entry.2 = entry.2.max(ms);
+        });
+    }
+}
+
+fn perf_kind(event: &Event<UserEvent>) -> String {
+    let text = format!("{event:?}");
+    let name = |from: &str| text.find(from).map(|at| {
+        text[at + from.len()..].chars().take_while(|c| c.is_alphanumeric()).collect::<String>()
+    });
+    match text.split(['(', ' ', '{']).next().unwrap_or("") {
+        "UserEvent" => match name("message: ") {
+            Some(variant) if text.contains("Ipc") => format!("Ipc::{variant}"),
+            _ => name("UserEvent(").map(|v| format!("User::{v}")).unwrap_or_default(),
+        },
+        other => other.to_string(),
+    }
+}
+
+fn print_perf_stats() {
+    PERF_STATS.with(|stats| {
+        let mut rows: Vec<_> = stats.borrow().iter().map(|(k, v)| (k.clone(), *v)).collect();
+        rows.sort_by(|a, b| b.1 .1.total_cmp(&a.1 .1));
+        eprintln!("[perf {}ms] ---- event totals (count, total ms, max ms) ----", uptime_ms());
+        for (kind, (count, total, max)) in rows.into_iter().take(12) {
+            eprintln!("[perf] {kind:<28} n={count:<6} total={total:8.1} max={max:6.1}");
+        }
+    });
 }
 
 /// SEN_PERF=1 prints timings to stderr; used to chase page-load stalls.
@@ -753,7 +821,9 @@ unsafe fn decide_policy(
                 return;
             }
 
+            let t_ua = perf().then(Instant::now);
             apply_user_agent(client, page, navigation_action, &url_str);
+            if let Some(t) = t_ua { eprintln!("[perf] ua step {:.2}ms", t.elapsed().as_secs_f64()*1000.0); }
             // WebKit may use an empty or synthetic URL for its in-memory HTML loads.
             let local_document = url_str.is_empty() || url_str == "about:blank" || url_str.starts_with("applewebdata:");
             if client.role.is_internal() && !local_document {
@@ -786,7 +856,10 @@ unsafe fn decide_policy(
                     return;
                 }
             }
-            if client.role == ViewRole::Web && (api().should_download)(navigation_action) {
+            let t_dl = perf().then(Instant::now);
+            let want_dl = client.role == ViewRole::Web && (api().should_download)(navigation_action);
+            if let Some(t) = t_dl { eprintln!("[perf] should_download {:.2}ms", t.elapsed().as_secs_f64()*1000.0); }
+            if want_dl {
                 (api().download)(listener);
                 return;
             }
@@ -1049,6 +1122,7 @@ fn open_glance(window: &Window, state: &mut BrowserState, url: &str) {
 }
 
 fn layout_views(window: &Window, chrome: &WebKitViewHandle, state: &mut BrowserState) {
+    let _p = part("layout_views");
     let cb = chrome_bounds_for(window, state.compact_mode);
     let mut placements = Vec::with_capacity(state.tabs.len() + state.retiring_views.len() + 1);
     placements.extend(chrome.plan_placement(Some((cb.left, cb.top, cb.right - cb.left, cb.bottom - cb.top))));
@@ -1114,6 +1188,17 @@ fn create_webkit_view(
             }
             (a.wk_page_configuration_set_background_cpu_limit)(cfg, bg_cpu_limit);
             let prefs = (a.wk_preferences_create)();
+            if perf() {
+                // SEN_PERF_PREFS="MediaSource=1,Autoplay=0": experiment with media preferences.
+                for pair in std::env::var("SEN_PERF_PREFS").unwrap_or_default().split(',') {
+                    if let Some((name, value)) = pair.split_once('=') {
+                        if let Some((_, Some(set))) = a.wk_preferences_set_bool.iter().find(|(n, _)| *n == name) {
+                            set(prefs, value == "1");
+                            eprintln!("[perf] pref {name}={value}");
+                        }
+                    }
+                }
+            }
             (a.wk_page_configuration_set_preferences)(cfg, prefs);
             (cfg, prefs)
         } else {
@@ -1130,6 +1215,15 @@ fn create_webkit_view(
                 K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
                 true,
             );
+            (a.wk_user_content_controller_add_user_script)(ucc, user_script);
+            (a.wk_release)(user_script);
+            (a.wk_release)(wk_src);
+        }
+        if role == ViewRole::Web && perf() {
+            let probe = include_str!("features/perf_probe.js")
+                .replace("__SEN_H264__", if std::env::var_os("SEN_PERF_H264").is_some() { "true" } else { "false" });
+            let wk_src = to_wk_string(&probe);
+            let user_script = (a.wk_user_script_create_with_source)(wk_src, K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START, true);
             (a.wk_user_content_controller_add_user_script)(ucc, user_script);
             (a.wk_release)(user_script);
             (a.wk_release)(wk_src);
@@ -1243,6 +1337,7 @@ fn spawn_tab_webview(
     bg_cpu_limit: f64,
     dark_mode: bool,
 ) -> WebKitViewHandle {
+    let _p = part("spawn_tab_webview");
     let role = match url {
         NEWTAB_URL => ViewRole::NewTab,
         SETTINGS_URL => ViewRole::Settings,
@@ -2075,6 +2170,7 @@ fn pull_remote_vault(account: &SyncAccount, passphrase: &str) -> Result<(i64, Op
 }
 
 fn apply_theme_to_tabs(state: &BrowserState) {
+    let _p = part("apply_theme");
     let js = if state.dark_mode {
         "document.documentElement.classList.remove('light');"
     } else {
@@ -2098,7 +2194,28 @@ fn build_lotus_window_icon() -> Option<tao::window::Icon> {
     tao::window::Icon::from_rgba(rgba, 64, 64).ok()
 }
 
+/// WebKit prints verbose media/renderer logs to stderr, which is slow on a console and useless to users.
+/// Point stderr (inherited by the WebKit child processes) at NUL unless SEN_PERF or SEN_LOG is set.
+fn silence_stderr() {
+    use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
+    use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+    if std::env::var_os("SEN_PERF").is_some() || std::env::var_os("SEN_LOG").is_some() {
+        return;
+    }
+    let name: Vec<u16> = "NUL".encode_utf16().chain(std::iter::once(0)).collect();
+    let inherit = SECURITY_ATTRIBUTES { nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: std::ptr::null_mut(), bInheritHandle: 1 };
+    unsafe {
+        let nul = CreateFileW(name.as_ptr(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, std::ptr::null_mut());
+        if nul != INVALID_HANDLE_VALUE {
+            SetStdHandle(STD_ERROR_HANDLE, nul);
+        }
+    }
+}
+
 fn main() {
+    silence_stderr();
     let launch = std::env::args().nth(1).and_then(|arg| launch_url(&arg));
     let _single_instance = match single_instance::acquire(|url| {
         // The proxy exists a moment after the lock is taken.
@@ -2167,9 +2284,15 @@ fn main() {
     focus_active_tab(&state);
 
     let mut last_ram_check = Instant::now();
+    let mut last_perf_print = Instant::now();
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(Instant::now() + std::time::Duration::from_secs(30));
+        let _timer = perf().then(|| EventTimer(perf_kind(&event), Instant::now()));
+        if perf() && last_perf_print.elapsed().as_secs() >= 10 {
+            last_perf_print = Instant::now();
+            print_perf_stats();
+        }
 
         if state.session_save_due.is_some_and(|due| Instant::now() >= due) {
             state.save_local_session();
@@ -2929,6 +3052,7 @@ fn main() {
                                             }
                                         }
                                         if !loading && web_url(&page_url) {
+                                            let _p = part("history_record_save");
                                             state.history.record(&page_url, &tab.title);
                                             state.history.save();
                                         }
