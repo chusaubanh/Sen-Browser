@@ -170,6 +170,16 @@ impl VaultData {
         (added_creds, added_bm)
     }
 
+    /// Gives legacy credentials a random id (updated_at untouched). Returns true if any changed.
+    pub fn backfill_ids(&mut self) -> bool {
+        let mut changed = false;
+        for c in self.credentials.iter_mut().filter(|c| c.id.is_empty()) {
+            c.id = format!("{:032x}", rand::random::<u128>());
+            changed = true;
+        }
+        changed
+    }
+
     pub fn soft_delete_credential(&mut self, index: usize) -> bool {
         let Some(c) = self.credentials.get_mut(index) else {
             return false;
@@ -329,6 +339,22 @@ pub(crate) fn write_atomic(path: &Path, data: &[u8]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn backfill_ids_assigns_missing_ids_only() {
+        let mut v = VaultData::default();
+        let mut legacy = SavedCredential::new("a".into(), "https://a.com".into(), "u".into(), "p".into());
+        legacy.id.clear();
+        legacy.updated_at = 42;
+        let keep = SavedCredential::new("b".into(), "https://b.com".into(), "u".into(), "p".into());
+        let keep_id = keep.id.clone();
+        v.credentials = vec![legacy, keep];
+        assert!(v.backfill_ids());
+        assert_eq!(v.credentials[0].id.len(), 32);
+        assert_eq!(v.credentials[0].updated_at, 42);
+        assert_eq!(v.credentials[1].id, keep_id);
+        assert!(!v.backfill_ids());
+    }
 
     #[test]
     fn import_with_zero_updated_at_never_overwrites_existing() {

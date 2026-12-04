@@ -399,6 +399,8 @@ struct BrowserState {
     next_id: u64,
     adblock_enabled: Arc<AtomicBool>,
     autofill_last: HashMap<u64, Instant>,
+    /// (web tab that asked to unlock, whether the passwords tab was created just for it)
+    autofill_return: Option<(u64, bool)>,
     blocked_count: u64,
     dark_mode: bool,
     ram_manager: RamManager,
@@ -441,6 +443,7 @@ impl BrowserState {
             next_id: 1,
             adblock_enabled,
             autofill_last: HashMap::new(),
+            autofill_return: None,
             blocked_count: 0,
             dark_mode,
             ram_manager: RamManager::new(timeout),
@@ -1319,6 +1322,9 @@ fn close_tab(window: &Window, state: &mut BrowserState, target_id: u64) {
         return;
     };
     state.order.remove(pos);
+    if state.autofill_return.is_some_and(|(id, _)| id == target_id) {
+        state.autofill_return = None;
+    }
     if let Some(tab) = state.tabs.get(&target_id) {
         state.closed_tabs.push(&tab.url, &tab.workspace);
     }
@@ -2360,12 +2366,29 @@ fn main() {
                                 } else {
                                     state.unlock_locked_until = None;
                                     match VaultData::open(&passphrase) {
-                                        Ok(data) => {
+                                        Ok(mut data) => {
                                             state.failed_unlock_attempts = 0;
                                             state.unlocked_passphrase = Some(passphrase.clone());
+                                            if data.backfill_ids() {
+                                                let _ = data.save_with_passphrase(&passphrase);
+                                            }
                                             state.remember_vault(&data);
                                             try_auto_pull_on_unlock(&mut state, &passphrase);
                                             send_passwords_state(&state, None);
+                                            // Return to the page that asked for the unlock and show the picker.
+                                            if let Some((web_id, close_pw)) = state.autofill_return.take() {
+                                                if state.tabs.contains_key(&web_id) {
+                                                    switch_tab(&window, &mut state, web_id);
+                                                    if close_pw {
+                                                        if let Some(pw_id) = tab_id {
+                                                            close_tab(&window, &mut state, pw_id);
+                                                        }
+                                                    }
+                                                    layout_views(&window, &chrome, &mut state);
+                                                    state.autofill_last.insert(web_id, Instant::now());
+                                                    show_autofill_popup(&state, web_id);
+                                                }
+                                            }
                                         }
                                         Err(err) => {
                                             state.failed_unlock_attempts += 1;
@@ -2486,11 +2509,15 @@ fn main() {
                             }
                             IpcMessage::RequestAutofill { action } => {
                                 match action.as_deref() {
-                                    Some("unlock") | Some("manage") => {
+                                    Some(action) => {
+                                        if action == "unlock" {
+                                            let existed = state.tabs.values().any(|t| t.url == PASSWORDS_URL && t.workspace == state.active_workspace);
+                                            state.autofill_return = tab_id.map(|id| (id, !existed));
+                                        }
                                         open_or_focus_passwords(&window, &mut state);
                                         layout_views(&window, &chrome, &mut state);
                                     }
-                                    _ => {
+                                    None => {
                                         // Throttle: each popup request runs PBKDF2 on the UI thread.
                                         if let Some(id) = tab_id {
                                             let recent = state.autofill_last.get(&id)
