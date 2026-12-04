@@ -67,6 +67,10 @@ impl Connection {
                 while worker_permit.load(Ordering::Acquire) {
                     match listener.accept() {
                         Ok((mut socket, _)) => {
+                            // Accepted sockets inherit non-blocking on Windows; timeouts need blocking mode.
+                            if socket.set_nonblocking(false).is_err() {
+                                continue;
+                            }
                             let result =
                                 handle(&mut socket, &worker_token, &worker_permit, &submit);
                             if socket.set_write_timeout(Some(IO_TIMEOUT)).is_ok() {

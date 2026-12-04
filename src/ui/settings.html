@@ -376,6 +376,13 @@
         </div>
         <input type="text" id="home_url" placeholder="sen://newtab" />
       </div>
+      <div class="row">
+        <div>
+          <div class="label">Default Browser</div>
+          <div class="desc" id="defaultStatus">Check whether Sen Browser opens links by default</div>
+        </div>
+        <button class="btn primary" id="setDefaultBtn">Set as Default</button>
+      </div>
     </div>
 
     <div class="section">
@@ -469,6 +476,7 @@
         <div class="btn-group">
           <input type="password" id="vault_passphrase" placeholder="Vault / E2EE passphrase" />
           <button class="btn" id="toggleVaultBtn">View Data</button>
+          <button class="btn primary" id="openPasswordsBtn">Manage Passwords →</button>
         </div>
       </div>
       <div class="vault-list" id="vaultList"></div>
@@ -862,6 +870,26 @@
       send({ type: 'save_settings', settings });
       showSaved();
     };
+
+    window.__setDefaultStatus = (info) => {
+      const el = document.getElementById('defaultStatus');
+      const btn = document.getElementById('setDefaultBtn');
+      if (!el || !btn) return;
+      if (info.is_default) {
+        el.textContent = 'Sen Browser is your default browser';
+        btn.textContent = 'Default';
+        btn.disabled = true;
+        btn.style.opacity = '0.6';
+      } else {
+        el.textContent = 'Sen Browser is not currently your default browser';
+        btn.textContent = 'Set as Default';
+        btn.disabled = false;
+        btn.style.opacity = '1';
+      }
+    };
+
+    document.getElementById('setDefaultBtn').onclick = () => send({ type: 'set_default_browser' });
+    document.getElementById('openPasswordsBtn').onclick = () => send({ type: 'open_passwords' });
 
     Object.values(fields).forEach((el) => {
       el.addEventListener('change', emitSave);

@@ -1,5 +1,9 @@
 /target/
 /sync-server/target/
+/installer/target/
+/sync-vercel/node_modules/
+/sync-vercel/.vercel/
+/sync-vercel/.env.local
 /dist/
 /runtime/
 /website/.vercel/
@@ -9,3 +13,6 @@
 *.log
 err.txt
 out.txt
+
+# Local security notes (kept out of the public repo until release)
+*.local.md

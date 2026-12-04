@@ -268,18 +268,39 @@ pub fn parse_passwords_csv(raw: &str) -> Result<Vec<SavedCredential>, String> {
         if address.is_empty() || record[password].is_empty() {
             continue;
         }
-        out.push(SavedCredential {
-            name: title
+        out.push(SavedCredential::new(
+            title
                 .and_then(|i| record.get(i))
                 .filter(|s| !s.is_empty())
                 .unwrap_or(address)
                 .to_string(),
-            url: address.to_string(),
-            username: record[user].to_string(),
-            password: record[password].to_string(),
-        });
+            address.to_string(),
+            record[user].to_string(),
+            record[password].to_string(),
+        ));
     }
     Ok(out)
+}
+
+pub fn export_passwords_csv(creds: &[SavedCredential]) -> String {
+    fn csv_cell(s: &str) -> String {
+        if s.contains([',', '"', '\n', '\r']) {
+            format!("\"{}\"", s.replace('"', "\"\""))
+        } else {
+            s.to_string()
+        }
+    }
+    let mut out = String::from("name,url,username,password\r\n");
+    for c in creds.iter().filter(|c| !c.deleted) {
+        out.push_str(&format!(
+            "{},{},{},{}\r\n",
+            csv_cell(&c.name),
+            csv_cell(&c.url),
+            csv_cell(&c.username),
+            csv_cell(&c.password),
+        ));
+    }
+    out
 }
 
 #[cfg(test)]

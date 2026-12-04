@@ -41,17 +41,9 @@ pub struct WKClientBase {
     pub client_info: *const c_void,
 }
 
-#[repr(C)]
-pub struct WKScriptMessageHandlerClientV0 {
-    pub base: WKClientBase,
-    pub did_post_message: Option<
-        unsafe extern "C" fn(
-            user_content_controller: WKUserContentControllerRef,
-            message: WKScriptMessageRef,
-            client_info: *const c_void,
-        ),
-    >,
-}
+/// WKScriptMessageHandlerCallback (WKUserContentControllerRef.h): message, reply listener, context.
+pub type WKScriptMessageHandlerCallback =
+    unsafe extern "C" fn(WKScriptMessageRef, WKTypeRef, *const c_void);
 
 #[repr(C)]
 pub struct WKPageNavigationClientV0 {
@@ -69,6 +61,39 @@ pub struct WKPageNavigationClientV0 {
     pub before_crash: [*const c_void; 13],
     pub process_crashed: Option<unsafe extern "C" fn(WKPageRef, *const c_void)>,
     pub _reserved: [*const c_void; 9],
+}
+
+/// WKPageUIClientV6 from WebKit's WKPageUIClient.h; every callback except `close` and `createNewPage` stays null.
+#[repr(C)]
+pub struct WKPageUIClientV6 {
+    pub base: WKClientBase,
+    pub create_new_page_v0: *const c_void,
+    pub show_page: *const c_void,
+    pub close: Option<unsafe extern "C" fn(WKPageRef, *const c_void)>,
+    pub _v0_to_v5: [*const c_void; 54],
+    /// Returns a page retained for the caller (WebKit adopts it), or null to refuse.
+    pub create_new_page: Option<
+        unsafe extern "C" fn(WKPageRef, WKPageConfigurationRef, WKNavigationActionRef, *const c_void, *const c_void) -> WKPageRef,
+    >,
+    pub _v6_rest: [*const c_void; 4],
+}
+
+impl WKPageUIClientV6 {
+    pub fn new(
+        client_info: *const c_void,
+        close: unsafe extern "C" fn(WKPageRef, *const c_void),
+        create_new_page: unsafe extern "C" fn(WKPageRef, WKPageConfigurationRef, WKNavigationActionRef, *const c_void, *const c_void) -> WKPageRef,
+    ) -> Self {
+        Self {
+            base: WKClientBase { version: 6, client_info },
+            create_new_page_v0: std::ptr::null(),
+            show_page: std::ptr::null(),
+            close: Some(close),
+            _v0_to_v5: [std::ptr::null(); 54],
+            create_new_page: Some(create_new_page),
+            _v6_rest: [std::ptr::null(); 4],
+        }
+    }
 }
 
 pub struct WebKitApi {
@@ -101,14 +126,22 @@ pub struct WebKitApi {
     pub wk_page_configuration_set_background_cpu_limit:
         unsafe extern "C" fn(WKPageConfigurationRef, c_double),
     pub wk_preferences_create: unsafe extern "C" fn() -> WKPreferencesRef,
+    /// Optional toggles used by SEN_PERF experiments.
+    pub wk_preferences_set_bool: [(&'static str, Option<unsafe extern "C" fn(WKPreferencesRef, bool)>); 7],
     pub wk_user_content_controller_create: unsafe extern "C" fn() -> WKUserContentControllerRef,
     pub wk_user_content_controller_add_user_script:
         unsafe extern "C" fn(WKUserContentControllerRef, WKUserScriptRef),
     pub wk_user_content_controller_add_script_message_handler: unsafe extern "C" fn(
         WKUserContentControllerRef,
         WKStringRef,
-        *const WKScriptMessageHandlerClientV0,
+        WKScriptMessageHandlerCallback,
+        *const c_void,
     ),
+    pub wk_user_content_controller_remove_all_message_handlers: unsafe extern "C" fn(WKUserContentControllerRef),
+    pub wk_script_message_get_frame_info: unsafe extern "C" fn(WKScriptMessageRef) -> WKFrameInfoRef,
+    pub wk_get_type_id: unsafe extern "C" fn(WKTypeRef) -> u32,
+    pub wk_string_get_type_id: unsafe extern "C" fn() -> u32,
+    pub wk_completion_listener_complete: unsafe extern "C" fn(WKTypeRef, WKTypeRef),
     pub wk_user_script_create_with_source: unsafe extern "C" fn(
         WKStringRef,
         WKUserScriptInjectionTime,
@@ -117,6 +150,7 @@ pub struct WebKitApi {
     pub wk_script_message_get_body: unsafe extern "C" fn(WKScriptMessageRef) -> WKTypeRef,
     pub wk_view_create:
         unsafe extern "C" fn(RECT, WKPageConfigurationRef, HWND) -> WKViewRef,
+    pub wk_view_set_is_in_window: unsafe extern "C" fn(WKViewRef, bool),
     pub wk_view_get_page: unsafe extern "C" fn(WKViewRef) -> WKPageRef,
     pub wk_view_get_window: unsafe extern "C" fn(WKViewRef) -> HWND,
     pub wk_page_load_url: unsafe extern "C" fn(WKPageRef, WKURLRef),
@@ -142,6 +176,9 @@ pub struct WebKitApi {
     ),
     pub wk_page_set_page_navigation_client:
         unsafe extern "C" fn(WKPageRef, *const WKPageNavigationClientV0),
+    pub wk_page_set_custom_user_agent: unsafe extern "C" fn(WKPageRef, WKStringRef),
+    pub wk_page_copy_user_agent: unsafe extern "C" fn(WKPageRef) -> WKStringRef,
+    pub wk_page_set_page_ui_client: unsafe extern "C" fn(WKPageRef, *const WKPageUIClientV6),
     pub wk_navigation_action_copy_request:
         unsafe extern "C" fn(WKNavigationActionRef) -> WKURLRequestRef,
     pub wk_navigation_action_copy_target_frame_info:
@@ -159,7 +196,50 @@ pub struct WebKitApi {
         unsafe extern "C" fn(WKStringRef, *mut c_char, usize) -> usize,
     pub wk_url_create_with_utf8_cstring: unsafe extern "C" fn(*const c_char) -> WKURLRef,
     pub wk_url_copy_string: unsafe extern "C" fn(WKURLRef) -> WKStringRef,
+    pub wk_retain: unsafe extern "C" fn(WKTypeRef),
     pub wk_release: unsafe extern "C" fn(WKTypeRef),
+    /// Smart Memory (all optional, a missing export just disables that feature).
+    /// WKPagePrivate.h: `WKMediaState WKPageGetMediaState(WKPageRef)`.
+    pub wk_page_get_media_state: Option<unsafe extern "C" fn(WKPageRef) -> u32>,
+    /// WKContext.h: `WKCacheModel WKContextGetCacheModel(WKContextRef)`.
+    pub wk_context_get_cache_model: Option<unsafe extern "C" fn(WKContextRef) -> u32>,
+    /// WKContext.h: `void WKContextSetCacheModel(WKContextRef, WKCacheModel)`.
+    pub wk_context_set_cache_model: Option<unsafe extern "C" fn(WKContextRef, u32)>,
+    /// WKContext.h: `void WKContextGarbageCollectJavaScriptObjects(WKContextRef)`.
+    pub wk_context_gc: Option<unsafe extern "C" fn(WKContextRef)>,
+}
+
+/// WKMediaState flags (WKPagePrivate.h): playing audio, active mic, active camera.
+const MEDIA_PLAYING_AUDIO: u32 = 1 << 0;
+const MEDIA_ACTIVE_AUDIO_CAPTURE: u32 = 1 << 2;
+const MEDIA_ACTIVE_VIDEO_CAPTURE: u32 = 1 << 3;
+/// WKContext.h: kWKCacheModelPrimaryWebBrowser.
+const CACHE_MODEL_PRIMARY_WEB_BROWSER: u32 = 2;
+
+/// True while the page plays sound or is in a call (mic/camera capture). False if WebKit cannot say.
+pub fn page_is_playing_or_capturing(page: WKPageRef) -> bool {
+    let Some(get_state) = api().wk_page_get_media_state else { return false };
+    let state: u32 = unsafe { get_state(page) };
+    state & (MEDIA_PLAYING_AUDIO | MEDIA_ACTIVE_AUDIO_CAPTURE | MEDIA_ACTIVE_VIDEO_CAPTURE) != 0
+}
+
+/// One-time engine tuning at context creation: browser cache model (turning prewarm off was measured: no RAM saving, so not applied).
+pub fn tune_context(ctx: WKContextRef) {
+    let a = api();
+    unsafe {
+        if let (Some(get), Some(set)) = (a.wk_context_get_cache_model, a.wk_context_set_cache_model) {
+            if get(ctx) != CACHE_MODEL_PRIMARY_WEB_BROWSER {
+                set(ctx, CACHE_MODEL_PRIMARY_WEB_BROWSER);
+            }
+        }
+    }
+}
+
+/// Ask the engine to collect JS garbage now (WebProcesses release unreachable objects).
+pub fn collect_garbage(ctx: WKContextRef) {
+    if let Some(gc) = api().wk_context_gc {
+        unsafe { gc(ctx) };
+    }
 }
 
 unsafe impl Send for WebKitApi {}
@@ -267,6 +347,15 @@ pub fn api() -> &'static WebKitApi {
                     b"WKPageConfigurationSetBackgroundCPULimit\0",
                 ),
                 wk_preferences_create: load_sym(&lib, b"WKPreferencesCreate\0"),
+                wk_preferences_set_bool: [
+                    ("MediaSource", lib.get(b"WKPreferencesSetMediaSourceEnabled\0").ok().map(|s| *s)),
+                    ("Autoplay", lib.get(b"WKPreferencesSetMediaPlaybackRequiresUserGesture\0").ok().map(|s| *s)),
+                    ("WebM", lib.get(b"WKPreferencesSetWebMParserEnabled\0").ok().map(|s| *s)),
+                    ("MediaCapabilities", lib.get(b"WKPreferencesSetMediaCapabilitiesEnabled\0").ok().map(|s| *s)),
+                    ("AccelComp", lib.get(b"WKPreferencesSetAcceleratedCompositingEnabled\0").ok().map(|s| *s)),
+                    ("Accel2D", lib.get(b"WKPreferencesSetAccelerated2DCanvasEnabled\0").ok().map(|s| *s)),
+                    ("ThreadScroll", lib.get(b"WKPreferencesSetThreadedScrollingEnabled\0").ok().map(|s| *s)),
+                ],
                 wk_user_content_controller_create: load_sym(
                     &lib,
                     b"WKUserContentControllerCreate\0",
@@ -284,7 +373,13 @@ pub fn api() -> &'static WebKitApi {
                     b"WKUserScriptCreateWithSource\0",
                 ),
                 wk_script_message_get_body: load_sym(&lib, b"WKScriptMessageGetBody\0"),
+                wk_user_content_controller_remove_all_message_handlers: load_sym(&lib, b"WKUserContentControllerRemoveAllUserMessageHandlers\0"),
+                wk_script_message_get_frame_info: load_sym(&lib, b"WKScriptMessageGetFrameInfo\0"),
+                wk_get_type_id: load_sym(&lib, b"WKGetTypeID\0"),
+                wk_string_get_type_id: load_sym(&lib, b"WKStringGetTypeID\0"),
+                wk_completion_listener_complete: load_sym(&lib, b"WKCompletionListenerComplete\0"),
                 wk_view_create: load_sym(&lib, b"WKViewCreate\0"),
+                wk_view_set_is_in_window: load_sym(&lib, b"WKViewSetIsInWindow\0"),
                 wk_view_get_page: load_sym(&lib, b"WKViewGetPage\0"),
                 wk_view_get_window: load_sym(&lib, b"WKViewGetWindow\0"),
                 wk_page_load_url: load_sym(&lib, b"WKPageLoadURL\0"),
@@ -305,6 +400,9 @@ pub fn api() -> &'static WebKitApi {
                     &lib,
                     b"WKPageSetPageNavigationClient\0",
                 ),
+                wk_page_set_custom_user_agent: load_sym(&lib, b"WKPageSetCustomUserAgent\0"),
+                wk_page_copy_user_agent: load_sym(&lib, b"WKPageCopyUserAgent\0"),
+                wk_page_set_page_ui_client: load_sym(&lib, b"WKPageSetPageUIClient\0"),
                 wk_navigation_action_copy_request: load_sym(
                     &lib,
                     b"WKNavigationActionCopyRequest\0",
@@ -335,7 +433,12 @@ pub fn api() -> &'static WebKitApi {
                 wk_string_get_utf8_cstring: load_sym(&lib, b"WKStringGetUTF8CString\0"),
                 wk_url_create_with_utf8_cstring: load_sym(&lib, b"WKURLCreateWithUTF8CString\0"),
                 wk_url_copy_string: load_sym(&lib, b"WKURLCopyString\0"),
+                wk_retain: load_sym(&lib, b"WKRetain\0"),
                 wk_release: load_sym(&lib, b"WKRelease\0"),
+                wk_page_get_media_state: lib.get(b"WKPageGetMediaState\0").ok().map(|s| *s),
+                wk_context_get_cache_model: lib.get(b"WKContextGetCacheModel\0").ok().map(|s| *s),
+                wk_context_set_cache_model: lib.get(b"WKContextSetCacheModel\0").ok().map(|s| *s),
+                wk_context_gc: lib.get(b"WKContextGarbageCollectJavaScriptObjects\0").ok().map(|s| *s),
                 _lib: lib,
             }
         }
@@ -444,5 +547,26 @@ pub fn apply_view_placements(placements: &[ViewPlacement]) {
 pub fn focus_hwnd(hwnd: HWND) {
     unsafe {
         SetFocus(hwnd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_client_layout_matches_header() {
+        // 62 pointer slots after the base; createNewPage is slot 57, close is slot 2 (WKPageUIClientV6).
+        let word = std::mem::size_of::<usize>();
+        assert_eq!(std::mem::size_of::<WKPageUIClientV6>(), 2 * word + 62 * word);
+        let c = WKPageUIClientV6::new(std::ptr::null(), tests_close, tests_create);
+        let base = &c as *const _ as usize;
+        assert_eq!(&c.close as *const _ as usize - base, 2 * word + 2 * word);
+        assert_eq!(&c.create_new_page as *const _ as usize - base, 2 * word + 57 * word);
+    }
+
+    unsafe extern "C" fn tests_close(_: WKPageRef, _: *const c_void) {}
+    unsafe extern "C" fn tests_create(_: WKPageRef, _: WKPageConfigurationRef, _: WKNavigationActionRef, _: *const c_void, _: *const c_void) -> WKPageRef {
+        std::ptr::null()
     }
 }

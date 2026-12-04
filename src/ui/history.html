@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>History — Sen Browser</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #1c1c1e;
+    --card: #2c2c2e;
+    --card-alt: #242427;
+    --border: rgba(255, 255, 255, 0.09);
+    --text: #f5f5f7;
+    --muted: #98989f;
+    --accent: #e879a0;
+    --danger: #ff453a;
+    --input-bg: #1e1e21;
+  }
+  :root.light {
+    color-scheme: light;
+    --bg: #f5f5f7;
+    --card: #ffffff;
+    --card-alt: #f0f0f4;
+    --border: rgba(0, 0, 0, 0.08);
+    --text: #1d1d1f;
+    --muted: #6e6e73;
+    --accent: #db2777;
+    --danger: #d70015;
+    --input-bg: #e9e9ed;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Inter, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    padding: 36px 24px 64px;
+    line-height: 1.5;
+  }
+  .container {
+    max-width: 780px;
+    margin: 0 auto;
+    animation: fadeUp 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 22px;
+  }
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .header h1 {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    margin-bottom: 16px;
+  }
+  .toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  input[type="text"] {
+    flex: 1;
+    background-color: var(--input-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 13px;
+    outline: none;
+  }
+  input:focus { border-color: var(--accent); }
+  .btn {
+    background-color: var(--card-alt);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 13px;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn.danger { color: var(--danger); }
+  .row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 11px 4px;
+    border-top: 1px solid var(--border);
+  }
+  .row:first-child { border-top: none; }
+  .row-main { min-width: 0; flex: 1; }
+  .row-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text);
+    text-decoration: none;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-title:hover { color: var(--accent); }
+  .row-sub {
+    font-size: 12px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .row-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <div class="container">
+    <div class="header">
+      <div class="header-left">
+        <svg width="30" height="30" viewBox="0 0 64 64" fill="none">
+          <path d="M32 10C26 20 24 30 32 42C40 30 38 20 32 10Z" fill="#E879A0" />
+          <path d="M32 42C20 36 14 26 16 17C23 21 28 29 32 42Z" fill="#E879A0" fill-opacity="0.72" />
+          <path d="M32 42C44 36 50 26 48 17C41 21 36 29 32 42Z" fill="#E879A0" fill-opacity="0.72" />
+          <path d="M32 43C18 43 9 36 8 27C16 29 24 34 32 43Z" fill="#E879A0" fill-opacity="0.48" />
+          <path d="M32 43C46 43 55 36 56 27C48 29 40 34 32 43Z" fill="#E879A0" fill-opacity="0.48" />
+        </svg>
+        <h1>History</h1>
+      </div>
+      <button class="btn danger" id="clearAllBtn">Clear All History</button>
+    </div>
+
+    <div class="card">
+      <div class="toolbar">
+        <input type="text" id="searchBox" placeholder="Search visited pages…" autofocus />
+      </div>
+    </div>
+
+    <div class="card" id="list"></div>
+  </div>
+
+<script>
+  let __senIpcFrame = null;
+  const send = (msg) => {
+    try {
+      if (!__senIpcFrame) {
+        __senIpcFrame = document.createElement('iframe');
+        __senIpcFrame.style.display = 'none';
+        document.body.appendChild(__senIpcFrame);
+      }
+      __senIpcFrame.src = 'https://sen-ipc.local/?token=__SEN_IPC_TOKEN__&msg=' + encodeURIComponent(JSON.stringify(msg));
+    } catch {}
+  };
+
+  let entries = [];
+  window.__renderHistory = (data) => {
+    document.documentElement.classList.toggle('light', !data.dark_mode);
+    entries = data.entries || [];
+    render();
+  };
+
+  const formatTime = (ts) => {
+    if (!ts) return '';
+    return new Date(ts * 1000).toLocaleString();
+  };
+
+  const render = () => {
+    const q = document.getElementById('searchBox').value.trim().toLowerCase();
+    const list = document.getElementById('list');
+    list.innerHTML = '';
+    const filtered = entries.filter(e =>
+      !q || e.title.toLowerCase().includes(q) || e.url.toLowerCase().includes(q)
+    );
+    if (!filtered.length) {
+      const empty = document.createElement('div');
+      empty.className = 'row-sub';
+      empty.textContent = entries.length ? 'No matching history.' : 'No browsing history yet.';
+      list.appendChild(empty);
+      return;
+    }
+    for (const item of filtered.slice(0, 150)) {
+      const row = document.createElement('div');
+      row.className = 'row';
+
+      const main = document.createElement('div');
+      main.className = 'row-main';
+      const a = document.createElement('a');
+      a.className = 'row-title';
+      a.href = '#';
+      a.textContent = item.title || item.url;
+      a.onclick = (e) => {
+        e.preventDefault();
+        send({ type: 'navigate', url: item.url });
+      };
+      const sub = document.createElement('div');
+      sub.className = 'row-sub';
+      sub.textContent = item.url;
+      main.append(a, sub);
+
+      const meta = document.createElement('div');
+      meta.className = 'row-meta';
+      const time = document.createElement('span');
+      time.textContent = formatTime(item.visited_at);
+      const del = document.createElement('button');
+      del.className = 'btn';
+      del.textContent = '×';
+      del.title = 'Remove';
+      del.onclick = () => send({ type: 'delete_history', url: item.url });
+      meta.append(time, del);
+
+      row.append(main, meta);
+      list.appendChild(row);
+    }
+  };
+
+  document.getElementById('searchBox').oninput = render;
+  document.getElementById('clearAllBtn').onclick = () => send({ type: 'clear_history' });
+  send({ type: 'history_ready' });
+</script>
+</body>
+</html>

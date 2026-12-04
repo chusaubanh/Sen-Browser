@@ -76,8 +76,15 @@ pub const TAB_INIT_SCRIPT: &str = r#"
   if (window.__senInitialized) return;
   window.__senInitialized = true;
 
+  // Web pages talk to Rust through the script message handler (works under any CSP);
+  // our own sen:// pages have no handler and keep the token-protected iframe route.
+  const __senHandler = window.webkit?.messageHandlers?.sen;
   let __senIpcFrame = null;
   const post = (obj) => {
+    if (__senHandler) {
+      try { __senHandler.postMessage(JSON.stringify(obj)).catch?.(() => {}); } catch {}
+      return;
+    }
     try {
       if (!__senIpcFrame) {
         __senIpcFrame = document.createElement('iframe');
@@ -117,6 +124,70 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   window.addEventListener('beforeunload', () => syncMeta(true));
 
+  // --- Report unsaved typed input so the tab is not auto-slept (posts only when the state flips) ---
+  const __senDirty = new Set();
+  let __senDirtyState = false;
+  let __senDirtyTimer = 0;
+  const __senTyped = (el) => ((el.isContentEditable ? el.textContent : el.value) || '').length > 0;
+  const __senDirtyReport = () => {
+    __senDirtyTimer = 0;
+    for (const el of __senDirty) if (!el.isConnected || !__senTyped(el)) __senDirty.delete(el);
+    const now = __senDirty.size > 0;
+    if (now !== __senDirtyState) { __senDirtyState = now; post({ type: 'form_dirty', dirty: now }); }
+    // Re-check while dirty: scripts can clear a field (sent chat message) without an input event.
+    if (now && !__senDirtyTimer) __senDirtyTimer = setTimeout(__senDirtyReport, 10000);
+  };
+  document.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    const el = e.target;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA' && !el.isContentEditable)) return;
+    if (el.tagName === 'INPUT' && !['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes((el.type || 'text').toLowerCase())) return;
+    __senDirty.add(el);
+    if (__senDirtyTimer) clearTimeout(__senDirtyTimer);
+    __senDirtyTimer = setTimeout(__senDirtyReport, 300);
+  }, true);
+  document.addEventListener('submit', (e) => {
+    if (!e.isTrusted) return;
+    for (const el of __senDirty) if (el.form === e.target) __senDirty.delete(el);
+    __senDirtyReport();
+  }, true);
+  window.addEventListener('pagehide', () => { __senDirty.clear(); __senDirtyReport(); });
+
+  // --- Auto-request password autofill / account picker when a login form is focused or loaded ---
+  const isLoginField = (el) => {
+    if (!el || el.tagName !== 'INPUT' || el.disabled || el.readOnly) return false;
+    const t = (el.type || 'text').toLowerCase();
+    if (t === 'password') return true;
+    if (!['text', 'email', 'tel', 'search'].includes(t)) return false;
+    const form = el.form || el.closest('form') || document;
+    const hasPw = !!form.querySelector('input[type="password"]');
+    const hint = ((el.name || '') + ' ' + (el.id || '') + ' ' + (el.autocomplete || '') + ' ' + (el.placeholder || '')).toLowerCase();
+    return hasPw || /user|mail|login|account|phone|username/.test(hint);
+  };
+  let __senLastAutofillReqAt = 0;
+  const requestAutofillPopup = (targetEl) => {
+    if (location.protocol !== 'https:' && location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return;
+    const now = Date.now();
+    if (now - __senLastAutofillReqAt < 350) return;
+    __senLastAutofillReqAt = now;
+    if (targetEl) window.__senAutofillTarget = targetEl;
+    post({ type: 'request_autofill' });
+  };
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      const pw = Array.from(document.querySelectorAll('input[type="password"]')).find(e => e.offsetParent !== null && !e.value);
+      if (pw) requestAutofillPopup(pw);
+    }, 200);
+  });
+  document.addEventListener('focusin', (e) => {
+    if (!e.isTrusted) return;
+    if (isLoginField(e.target)) requestAutofillPopup(e.target);
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (!e.isTrusted) return;
+    if (isLoginField(e.target)) requestAutofillPopup(e.target);
+  }, true);
+
   const titleObs = new MutationObserver(() => syncMeta(document.readyState !== 'complete'));
   const attachTitleObs = () => {
     const t = document.querySelector('title');
@@ -125,22 +196,47 @@ pub const TAB_INIT_SCRIPT: &str = r#"
   if (document.head) attachTitleObs();
   else document.addEventListener('DOMContentLoaded', attachTitleObs, { once: true });
 
+  // --- Links: Alt = glance, Ctrl/middle = background tab, Shift/Ctrl+Shift/_blank = foreground tab ---
+  const linkOf = (e) => {
+    const a = e.target?.closest?.('a[href]');
+    return a && a.href && a.href.startsWith('http') ? a : null;
+  };
+  const openTab = (url, background) => post({ type: 'open_new_tab', url, background });
   document.addEventListener('click', (e) => {
     if (!e.isTrusted) return;
-    const a = e.target?.closest?.('a[href]');
-    if (!a || !a.href || !a.href.startsWith('http')) return;
+    const a = linkOf(e);
+    if (!a) return;
     if (e.altKey) {
       e.preventDefault();
       post({ type: 'open_glance', url: a.href });
-      return;
-    }
-    if (a.target === '_blank') {
+    } else if (e.ctrlKey || e.metaKey) {
       e.preventDefault();
-      post({ type: 'open_new_tab', url: a.href });
+      openTab(a.href, !e.shiftKey);
+    } else if (e.shiftKey || a.target === '_blank') {
+      e.preventDefault();
+      openTab(a.href, false);
     }
   }, true);
+  // Middle button: stop autoscroll on press, open the link in the background on release.
+  document.addEventListener('mousedown', (e) => {
+    if (e.isTrusted && e.button === 1 && linkOf(e)) e.preventDefault();
+  }, true);
+  document.addEventListener('auxclick', (e) => {
+    if (!e.isTrusted || e.button !== 1) return;
+    const a = linkOf(e);
+    if (!a) return;
+    e.preventDefault();
+    openTab(a.href, true);
+  }, true);
+  // Mouse side buttons: 3 = back, 4 = forward.
+  document.addEventListener('mouseup', (e) => {
+    if (!e.isTrusted || (e.button !== 3 && e.button !== 4)) return;
+    e.preventDefault();
+    post({ type: 'shortcut', key: e.button === 3 ? 'ArrowLeft' : 'ArrowRight' });
+  }, true);
 
-  // --- Keyboard shortcuts forwarding ---
+  // --- Keyboard shortcuts forwarding (Chrome/Edge layout) ---
+  const SHIFT_KEYS = { t: 'reopen_tab', s: 'sleep_tab', v: 'toggle_split', c: 'toggle_compact', f: 'autofill', tab: 'prev_tab' };
   window.addEventListener('keydown', (e) => {
     if (!e.isTrusted) return;
     if (e.key === 'Escape') {
@@ -148,43 +244,22 @@ pub const TAB_INIT_SCRIPT: &str = r#"
       return;
     }
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.shiftKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === 't' || k === 'w' || k === 'l' || k === 'r' || k === 'k' || k === ',') {
-        e.preventDefault();
-        post({ type: 'shortcut', key: k });
-        return;
-      }
-      if (e.key === 'Tab') {
-        e.preventDefault();
-        post({ type: 'shortcut', key: 'next_tab' });
-        return;
-      }
-    }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
-      e.preventDefault();
-      post({ type: 'shortcut', key: 'sleep_tab' });
-      return;
-    }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'v') {
-      e.preventDefault();
-      post({ type: 'shortcut', key: 'toggle_split' });
-      return;
-    }
-    if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
-      e.preventDefault();
-      post({ type: 'shortcut', key: 'toggle_compact' });
-      return;
-    }
-    if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      e.preventDefault();
-      post({ type: 'shortcut', key: e.key });
-      return;
-    }
-    if (e.key === 'F5') {
-      e.preventDefault();
-      post({ type: 'shortcut', key: 'r' });
-    }
+    const k = e.key.toLowerCase();
+    let key = null;
+    if (mod && !e.altKey) {
+      if (e.shiftKey) {
+        const mapped = SHIFT_KEYS[k];
+        if (typeof mapped === 'string') key = mapped;
+      } else if (k.length === 1 && 'twnlrkh,'.includes(k)) key = k;
+      else if (k === 'tab' || k === 'pagedown') key = 'next_tab';
+      else if (k === 'pageup') key = 'prev_tab';
+      else if (k.length === 1 && k >= '1' && k <= '9') key = 'tab_' + k;
+    } else if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) key = e.key;
+    else if (e.key === 'F5') key = 'r';
+    else if (e.key === 'F6') key = 'l';
+    if (key === null) return;
+    e.preventDefault();
+    post({ type: 'shortcut', key });
   }, true);
 
   // --- Lightweight Ad & Tracker Blocker ---
@@ -207,7 +282,8 @@ pub const TAB_INIT_SCRIPT: &str = r#"
     }
   };
 
-  window.__senAdblockEnabled = true;
+  // Default only; Rust overwrites it with the current setting on each page_meta message.
+  if (window.__senAdblockEnabled === undefined) window.__senAdblockEnabled = true;
 
   const origFetch = window.fetch;
   window.fetch = function(input, init) {
@@ -237,19 +313,22 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   const injectCosmeticCss = () => {
     if (!window.__senAdblockEnabled) return;
-    if (document.getElementById('__sen-adblock-css')) return;
-    const style = document.createElement('style');
-    style.id = '__sen-adblock-css';
-    style.textContent = `
-      ins.adsbygoogle,
-      [id^="google_ads_iframe"],
-      [id^="div-gpt-ad"],
-      [data-ad-slot],
-      .ad-banner, .adsbox, .sponsored-ad {
-        display: none !important;
-      }
-    `;
-    (document.head || document.documentElement)?.appendChild(style);
+    if (window.__senCosmeticSheet) return;
+    // A constructable stylesheet is not an inline <style>, so style-src CSP cannot refuse it.
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`
+        ins.adsbygoogle,
+        [id^="google_ads_iframe"],
+        [id^="div-gpt-ad"],
+        [data-ad-slot],
+        .ad-banner, .adsbox, .sponsored-ad {
+          display: none !important;
+        }
+      `);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      window.__senCosmeticSheet = sheet;
+    } catch {}
   };
 
   if (document.readyState === 'loading') {

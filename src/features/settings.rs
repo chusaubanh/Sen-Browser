@@ -37,6 +37,7 @@ pub struct BrowserSettings {
     pub background_cpu_limit: f64,
     pub search_engine: SearchEngine,
     pub home_url: String,
+    pub dismiss_default_prompt: bool,
 }
 
 impl Default for BrowserSettings {
@@ -49,6 +50,7 @@ impl Default for BrowserSettings {
             background_cpu_limit: 0.25,
             search_engine: SearchEngine::DuckDuckGo,
             home_url: "sen://newtab".to_string(),
+            dismiss_default_prompt: false,
         }
     }
 }

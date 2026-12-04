@@ -22,6 +22,8 @@
   - Sen Shield dùng uBlock Origin Core cho điều hướng trang và iframe khi runtime được cài. `adblock.rs` giữ bộ lọc tên miền dự phòng và xử lý fetch, XHR, CSS.
   - Sen lưu phiên workspace trên máy và dùng kho mã hóa Sen Sync để truyền bản chụp phiên của từng thiết bị.
 
+- **[DEC-06] Deploy Vercel:** Trang web và Sync API dùng chung project `sen-browser`. Chỉ deploy bằng `scripts/deploy-vercel.ps1`; không chạy `vercel deploy` riêng trong `website/` hay `sync-vercel/`.
+
 ---
 
 ## 2. ✅ Công việc đã hoàn thành (Completed Work)
@@ -36,7 +38,23 @@
 
 ## 3. 🔄 Lịch sử chỉnh sửa gần nhất (Recent Edits)
 
-- **2026-11-28 (Phiên hiện tại):**
+- **2026-12-04:**
+  - **Smart Memory** (nhánh `fix/logic-holes`): tab ngủ không còn giết tab đang làm việc. Tab đang phát âm thanh/đang gọi (`WKPageGetMediaState`: audio, mic, camera) và tab có chữ gõ dở (tin `form_dirty` từ `TAB_INIT_SCRIPT`, chỉ gửi khi trạng thái đổi, reset khi submit/pagehide/tài liệu mới) không bị ngủ bởi bộ hẹn giờ, bởi "sleep all" (cố ý: mất dữ liệu âm thầm tệ hơn tốn vài MB) và bởi chuyển workspace. Khi RAM Windows ≥ 85% (`GlobalMemoryStatusEx`), tab nền ngủ sau 60 s thay vì 300 s, tối đa 2 tab/lần kiểm (30 s), tab lâu không dùng nhất trước; GC JS của engine tối đa 10 phút/lần dưới áp lực RAM. Đặt `WKContextSetCacheModel(PrimaryWebBrowser)` lúc tạo context. Đã đo: tắt prewarm WebProcess và đổi cache model không giảm RAM nhàn rỗi (~272 MiB, 6 tab) nên không áp prewarm-off. Logic nằm ở `src/features/ram_manager.rs` (có unit test).
+  - Sửa một số lỗi logic trong đồng bộ vault, tự điền mật khẩu, bộ cài Rust, cầu nối MCP, adblock và nhập CSV (nhánh `fix/logic-holes`). Ghi chú chi tiết lưu cục bộ trong `SECURITY-NOTES.local.md` cho tới khi phát hành.
+  - Website: link tải cố định `/download/windows|windows-zip|mac` và `/release/windows|mac` (redirect trong `website/vercel.json`, nay là nguồn duy nhất), ảnh chia sẻ `website/og.png` 1200×630. Nội dung cho Preview 4 nằm ở nhánh `site/preview-4-content`, chỉ gộp và deploy khi phát hành.
+  - Kế hoạch phát hành Preview 4: dùng bộ cài Rust (`scripts/build-setup.ps1`, kèm WebKit), cập nhật đích redirect trong `website/vercel.json`, gộp nhánh nội dung web, rồi chạy `scripts/deploy-vercel.ps1`.
+  - Viết lại cách dùng tab và cửa sổ: chỉ chạy một tiến trình (`src/single_instance.rs`, mutex + named pipe; link mở từ app khác thành tab mới trong cửa sổ đang chạy), `window.open` mở thành tab mới qua `WKPageUIClientV6`, chuột giữa đóng tab và mở link ở tab nền (tab nền ngủ tới khi được mở), Ctrl+click / Ctrl+Shift+click, nút chuột Back/Forward, Ctrl+Shift+T, Ctrl+1–9, Ctrl+PageUp/PageDown, Ctrl+N, F6.
+  - Sửa trang tải xuống trên Vercel bị 404: `website/` và `sync-vercel/` cùng trỏ về project `sen-browser`, lần deploy API đã ghi đè trang web. Thêm `scripts/deploy-vercel.ps1` để luôn deploy cả hai cùng lúc.
+- **2026-12-03:**
+  - Đọc toàn bộ mã nguồn và lập chỉ mục CodeGraph 0.9.6 (`.codegraph/`, 40 file, 809 node, 2.203 cạnh). Bản đồ hệ thống nằm ở `ARCHITECTURE.md`.
+- **2026-12-01:**
+  - Nâng cấp tự động điền mật khẩu: tự động trigger `request_autofill` khi form đăng nhập `load` hoặc `focusin` vào ô mật khẩu (bên cạnh phím tắt `Ctrl+Shift+F`), và chuẩn hóa host URL không có scheme (ví dụ `account.garena.com`) khi khớp credential.
+  - Tạo bộ cài đặt Windows **Setup (`dist/SenBrowser-Setup.exe`)** bằng crate `installer/` + `scripts/build-setup.ps1` (nhúng `SenBrowser.zip` và `assets/sen.ico`, cài vào `%LOCALAPPDATA%\Programs\SenBrowser`, tạo shortcut Desktop/Start Menu và đăng ký Apps & Features).
+  - Thêm lịch sử duyệt web (`src/features/history.rs`, `sen://history` tại `src/ui/history.html`, phím tắt `Ctrl+H`, nút History trên thanh công cụ, gợi ý lịch sử + bookmark ngay khi nhập ở ô tìm kiếm Start Page) và nút **Manage Passwords →** nhảy trực tiếp từ Settings sang `sen://passwords`.
+  - Thêm tính năng đặt **Sen Browser** làm trình duyệt mặc định trên Windows (`src/features/default_browser.rs` đăng ký `HKCU` + mở `ms-settings:defaultapps`, banner nhắc trên Start Page có nút ẩn vĩnh viễn, mục Default Browser trong `sen://settings`, và hỗ trợ mở URL từ tham số dòng lệnh).
+  - Thêm trang quản lý mật khẩu riêng `sen://passwords` (`src/ui/passwords.html`, `ViewRole::Passwords`) với màn hình khóa Master Passphrase, chống brute-force (khóa 30s sau 5 lần sai), tự khóa sau 2 phút không hoạt động, thêm/xem/copy/xóa mật khẩu và tạo mật khẩu mạnh.
+  - Thêm tính năng tự động điền mật khẩu (`Ctrl+Shift+F`, `autofill_active_tab`) chỉ khớp origin an toàn (`https://` hoặc `localhost`) khi vault đang mở khóa.
+- **2026-11-28:**
   - Lưu thêm phiên workspace dự phòng. Tab có tiến trình WebKit bị dừng hiển thị trạng thái và có thể mở lại qua nút Reload.
   - Settings có mục Downloads theo workspace. Sen dùng hộp thoại Save As của Windows và cho phép hủy lượt đang tải.
   - Cố định WinCairo revision 2388, đối chiếu SHA-256 khi cài và đóng gói. Launcher tự build bản debug trong `target/preview`.
@@ -72,3 +90,4 @@
 - Sửa lỗi tắt tab làm tắt cả trình duyệt và loại bỏ chớp đen-trắng khi mở tab mới.
 - Tích hợp 5 tính năng từ **Zen Browser** (`Split View`, `Compact Mode`, `Workspaces + Auto-Hibernate`, `Glance`, `Command Palette`).
 - Viết lại `README.md` chuẩn repo chuyên nghiệp, lập `changelog.md`, đổi tên thư mục dự án thành `Sen-Browser`, đóng gói release (`dist/SenBrowser/` & `dist/SenSyncServer/`) và đẩy lên GitHub `chusaubanh/Sen-Browser`.
+- Xây dựng trang quản lý mật khẩu riêng (`sen://passwords`) có khóa Master Passphrase, chống brute-force, tự khóa sau 2 phút và tự động điền mật khẩu (`Ctrl+Shift+F`) theo origin an toàn.
