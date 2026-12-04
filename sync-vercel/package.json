@@ -1,0 +1,9 @@
+{
+  "name": "sen-sync-vercel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}

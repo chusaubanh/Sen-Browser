@@ -1,9 +1,12 @@
 pub mod adblock;
 pub mod agent;
+pub mod autofill;
+pub mod default_browser;
+pub mod history;
 pub mod importer;
 pub mod ram_manager;
-pub mod settings;
 pub mod session;
+pub mod settings;
 pub mod sync;
 pub mod ublock;
 pub mod vault;

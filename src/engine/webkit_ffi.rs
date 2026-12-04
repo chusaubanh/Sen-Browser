@@ -71,6 +71,39 @@ pub struct WKPageNavigationClientV0 {
     pub _reserved: [*const c_void; 9],
 }
 
+/// WKPageUIClientV6 from WebKit's WKPageUIClient.h; every callback except `close` and `createNewPage` stays null.
+#[repr(C)]
+pub struct WKPageUIClientV6 {
+    pub base: WKClientBase,
+    pub create_new_page_v0: *const c_void,
+    pub show_page: *const c_void,
+    pub close: Option<unsafe extern "C" fn(WKPageRef, *const c_void)>,
+    pub _v0_to_v5: [*const c_void; 54],
+    /// Returns a page retained for the caller (WebKit adopts it), or null to refuse.
+    pub create_new_page: Option<
+        unsafe extern "C" fn(WKPageRef, WKPageConfigurationRef, WKNavigationActionRef, *const c_void, *const c_void) -> WKPageRef,
+    >,
+    pub _v6_rest: [*const c_void; 4],
+}
+
+impl WKPageUIClientV6 {
+    pub fn new(
+        client_info: *const c_void,
+        close: unsafe extern "C" fn(WKPageRef, *const c_void),
+        create_new_page: unsafe extern "C" fn(WKPageRef, WKPageConfigurationRef, WKNavigationActionRef, *const c_void, *const c_void) -> WKPageRef,
+    ) -> Self {
+        Self {
+            base: WKClientBase { version: 6, client_info },
+            create_new_page_v0: std::ptr::null(),
+            show_page: std::ptr::null(),
+            close: Some(close),
+            _v0_to_v5: [std::ptr::null(); 54],
+            create_new_page: Some(create_new_page),
+            _v6_rest: [std::ptr::null(); 4],
+        }
+    }
+}
+
 pub struct WebKitApi {
     pub set_download_client: unsafe extern "C" fn(WKContextRef, *const crate::downloads::DownloadClient),
     pub download_page: unsafe extern "C" fn(WKTypeRef) -> WKPageRef,
@@ -142,6 +175,7 @@ pub struct WebKitApi {
     ),
     pub wk_page_set_page_navigation_client:
         unsafe extern "C" fn(WKPageRef, *const WKPageNavigationClientV0),
+    pub wk_page_set_page_ui_client: unsafe extern "C" fn(WKPageRef, *const WKPageUIClientV6),
     pub wk_navigation_action_copy_request:
         unsafe extern "C" fn(WKNavigationActionRef) -> WKURLRequestRef,
     pub wk_navigation_action_copy_target_frame_info:
@@ -305,6 +339,7 @@ pub fn api() -> &'static WebKitApi {
                     &lib,
                     b"WKPageSetPageNavigationClient\0",
                 ),
+                wk_page_set_page_ui_client: load_sym(&lib, b"WKPageSetPageUIClient\0"),
                 wk_navigation_action_copy_request: load_sym(
                     &lib,
                     b"WKNavigationActionCopyRequest\0",
@@ -444,5 +479,26 @@ pub fn apply_view_placements(placements: &[ViewPlacement]) {
 pub fn focus_hwnd(hwnd: HWND) {
     unsafe {
         SetFocus(hwnd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_client_layout_matches_header() {
+        // 62 pointer slots after the base; createNewPage is slot 57, close is slot 2 (WKPageUIClientV6).
+        let word = std::mem::size_of::<usize>();
+        assert_eq!(std::mem::size_of::<WKPageUIClientV6>(), 2 * word + 62 * word);
+        let c = WKPageUIClientV6::new(std::ptr::null(), tests_close, tests_create);
+        let base = &c as *const _ as usize;
+        assert_eq!(&c.close as *const _ as usize - base, 2 * word + 2 * word);
+        assert_eq!(&c.create_new_page as *const _ as usize - base, 2 * word + 57 * word);
+    }
+
+    unsafe extern "C" fn tests_close(_: WKPageRef, _: *const c_void) {}
+    unsafe extern "C" fn tests_create(_: WKPageRef, _: WKPageConfigurationRef, _: WKNavigationActionRef, _: *const c_void, _: *const c_void) -> WKPageRef {
+        std::ptr::null()
     }
 }

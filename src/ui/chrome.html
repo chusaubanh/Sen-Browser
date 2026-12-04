@@ -490,6 +490,12 @@
           <span id="adblockLabel">0</span>
         </button>
         <button class="icon-btn" id="themeBtn" title="Toggle Dark/Light Theme"></button>
+        <button class="icon-btn" id="historyBtn" title="History (Ctrl+H)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
+        </button>
+        <button class="icon-btn" id="passwordsBtn" title="Password Manager (sen://passwords)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="4.5"/><path d="M21 2l-9.6 9.6"/><path d="M15.5 7.5l3 3L22 7l-3-3"/></svg>
+        </button>
         <button class="icon-btn" id="settingsBtn" title="Settings (Ctrl+,)">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>
         </button>
@@ -589,6 +595,13 @@
     const root = document.createElement('div');
     root.className = 'tab';
     root.onclick = () => send({ type: 'switch_tab', id });
+    // Middle-click closes the tab; swallow the press so Windows autoscroll does not start.
+    root.addEventListener('mousedown', (event) => { if (event.button === 1) event.preventDefault(); });
+    root.addEventListener('auxclick', (event) => {
+      if (event.button !== 1) return;
+      event.preventDefault();
+      send({ type: 'close_tab', id });
+    });
     if (animate) {
       root.classList.add('entering');
       root.addEventListener('animationend', (event) => {
@@ -699,9 +712,23 @@
   document.getElementById('splitBtn').onclick = () => send({ type: 'toggle_split' });
   document.getElementById('compactBtn').onclick = () => send({ type: 'toggle_compact' });
   document.getElementById('newTabBtn').onclick = () => send({ type: 'new_tab' });
+  document.getElementById('newTabBtn').addEventListener('auxclick', (event) => {
+    if (event.button === 1) { event.preventDefault(); send({ type: 'new_tab' }); }
+  });
+  tabsEl.addEventListener('dblclick', (event) => {
+    if (event.target === tabsEl) send({ type: 'new_tab' });
+  });
+  window.addEventListener('mouseup', (event) => {
+    if (event.button === 3 || event.button === 4) {
+      event.preventDefault();
+      send({ type: event.button === 3 ? 'back' : 'forward' });
+    }
+  });
   adblockBtn.onclick = () => send({ type: 'toggle_adblock' });
   themeBtn.onclick = () => send({ type: 'toggle_theme' });
   document.getElementById('settingsBtn').onclick = () => send({ type: 'open_settings' });
+  document.getElementById('passwordsBtn').onclick = () => send({ type: 'open_passwords' });
+  document.getElementById('historyBtn').onclick = () => send({ type: 'open_history' });
   document.getElementById('minimizeWindow').onclick = () => send({ type: 'window_minimize' });
   maximizeWindow.onclick = () => send({ type: 'window_toggle_maximize' });
   document.getElementById('closeWindow').onclick = () => send({ type: 'window_close' });
@@ -733,7 +760,7 @@
       e.preventDefault();
       urlInput.focus();
       urlInput.select();
-    } else if (mod && e.key.toLowerCase() === 't') {
+    } else if (mod && !e.shiftKey && e.key.toLowerCase() === 't') {
       e.preventDefault();
       send({ type: 'new_tab' });
     } else if (mod && e.key.toLowerCase() === 'w') {
@@ -745,11 +772,32 @@
     } else if (mod && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       send({ type: 'toggle_palette' });
+    } else if (mod && e.key.toLowerCase() === 'h') {
+      e.preventDefault();
+      send({ type: 'open_history' });
     } else if (mod && e.key === ',') {
       e.preventDefault();
       send({ type: 'open_settings' });
     } else if (e.key === 'Escape') {
       send({ type: 'close_overlays' });
+    } else {
+      // Remaining Chrome/Edge shortcuts are resolved by the browser process.
+      let shortcut = null;
+      if (e.key === 'F6') shortcut = 'l';
+      else if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) shortcut = e.key;
+      else if (mod && !e.altKey && e.shiftKey && key === 't') shortcut = 'reopen_tab';
+      else if (mod && !e.altKey && e.shiftKey && key === 'tab') shortcut = 'prev_tab';
+      else if (mod && !e.altKey && !e.shiftKey) {
+        if (key === 'n') shortcut = 'n';
+        else if (key === 'pagedown') shortcut = 'next_tab';
+        else if (key === 'pageup') shortcut = 'prev_tab';
+        else if (key.length === 1 && key >= '1' && key <= '9') shortcut = 'tab_' + key;
+      }
+      // Alt+Arrow inside the address bar keeps its caret meaning only without Alt, so forwarding is safe.
+      if (shortcut) {
+        e.preventDefault();
+        send({ type: 'shortcut', key: shortcut });
+      }
     }
   });
 

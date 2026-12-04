@@ -24,6 +24,15 @@ pub fn save_backup(owner: HWND) -> Result<Option<PathBuf>, String> {
     )
 }
 
+pub fn save_csv(owner: HWND) -> Result<Option<PathBuf>, String> {
+    select_file(
+        owner,
+        "CSV files (*.csv)\0*.csv\0\0",
+        Some("sen-passwords.csv"),
+        Some("csv"),
+    )
+}
+
 fn select_file(
     owner: HWND,
     filter: &str,
