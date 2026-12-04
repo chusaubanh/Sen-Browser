@@ -41,17 +41,9 @@ pub struct WKClientBase {
     pub client_info: *const c_void,
 }
 
-#[repr(C)]
-pub struct WKScriptMessageHandlerClientV0 {
-    pub base: WKClientBase,
-    pub did_post_message: Option<
-        unsafe extern "C" fn(
-            user_content_controller: WKUserContentControllerRef,
-            message: WKScriptMessageRef,
-            client_info: *const c_void,
-        ),
-    >,
-}
+/// WKScriptMessageHandlerCallback (WKUserContentControllerRef.h): message, reply listener, context.
+pub type WKScriptMessageHandlerCallback =
+    unsafe extern "C" fn(WKScriptMessageRef, WKTypeRef, *const c_void);
 
 #[repr(C)]
 pub struct WKPageNavigationClientV0 {
@@ -140,8 +132,14 @@ pub struct WebKitApi {
     pub wk_user_content_controller_add_script_message_handler: unsafe extern "C" fn(
         WKUserContentControllerRef,
         WKStringRef,
-        *const WKScriptMessageHandlerClientV0,
+        WKScriptMessageHandlerCallback,
+        *const c_void,
     ),
+    pub wk_user_content_controller_remove_all_message_handlers: unsafe extern "C" fn(WKUserContentControllerRef),
+    pub wk_script_message_get_frame_info: unsafe extern "C" fn(WKScriptMessageRef) -> WKFrameInfoRef,
+    pub wk_get_type_id: unsafe extern "C" fn(WKTypeRef) -> u32,
+    pub wk_string_get_type_id: unsafe extern "C" fn() -> u32,
+    pub wk_completion_listener_complete: unsafe extern "C" fn(WKTypeRef, WKTypeRef),
     pub wk_user_script_create_with_source: unsafe extern "C" fn(
         WKStringRef,
         WKUserScriptInjectionTime,
@@ -321,6 +319,11 @@ pub fn api() -> &'static WebKitApi {
                     b"WKUserScriptCreateWithSource\0",
                 ),
                 wk_script_message_get_body: load_sym(&lib, b"WKScriptMessageGetBody\0"),
+                wk_user_content_controller_remove_all_message_handlers: load_sym(&lib, b"WKUserContentControllerRemoveAllUserMessageHandlers\0"),
+                wk_script_message_get_frame_info: load_sym(&lib, b"WKScriptMessageGetFrameInfo\0"),
+                wk_get_type_id: load_sym(&lib, b"WKGetTypeID\0"),
+                wk_string_get_type_id: load_sym(&lib, b"WKStringGetTypeID\0"),
+                wk_completion_listener_complete: load_sym(&lib, b"WKCompletionListenerComplete\0"),
                 wk_view_create: load_sym(&lib, b"WKViewCreate\0"),
                 wk_view_set_is_in_window: load_sym(&lib, b"WKViewSetIsInWindow\0"),
                 wk_view_get_page: load_sym(&lib, b"WKViewGetPage\0"),

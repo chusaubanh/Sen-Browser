@@ -76,8 +76,15 @@ pub const TAB_INIT_SCRIPT: &str = r#"
   if (window.__senInitialized) return;
   window.__senInitialized = true;
 
+  // Web pages talk to Rust through the script message handler (works under any CSP);
+  // our own sen:// pages have no handler and keep the token-protected iframe route.
+  const __senHandler = window.webkit?.messageHandlers?.sen;
   let __senIpcFrame = null;
   const post = (obj) => {
+    if (__senHandler) {
+      try { __senHandler.postMessage(JSON.stringify(obj)).catch?.(() => {}); } catch {}
+      return;
+    }
     try {
       if (!__senIpcFrame) {
         __senIpcFrame = document.createElement('iframe');
@@ -277,19 +284,22 @@ pub const TAB_INIT_SCRIPT: &str = r#"
 
   const injectCosmeticCss = () => {
     if (!window.__senAdblockEnabled) return;
-    if (document.getElementById('__sen-adblock-css')) return;
-    const style = document.createElement('style');
-    style.id = '__sen-adblock-css';
-    style.textContent = `
-      ins.adsbygoogle,
-      [id^="google_ads_iframe"],
-      [id^="div-gpt-ad"],
-      [data-ad-slot],
-      .ad-banner, .adsbox, .sponsored-ad {
-        display: none !important;
-      }
-    `;
-    (document.head || document.documentElement)?.appendChild(style);
+    if (window.__senCosmeticSheet) return;
+    // A constructable stylesheet is not an inline <style>, so style-src CSP cannot refuse it.
+    try {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(`
+        ins.adsbygoogle,
+        [id^="google_ads_iframe"],
+        [id^="div-gpt-ad"],
+        [data-ad-slot],
+        .ad-banner, .adsbox, .sponsored-ad {
+          display: none !important;
+        }
+      `);
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      window.__senCosmeticSheet = sheet;
+    } catch {}
   };
 
   if (document.readyState === 'loading') {

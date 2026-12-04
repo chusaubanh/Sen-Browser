@@ -65,22 +65,9 @@ pub fn build_popup_script(url: &str, passphrase: Option<&str>) -> Option<String>
             const LOCKED = {locked};
             const ITEMS = {items_json};
             const HOST = {host_json};
-            const ipcToken = (() => {{
-                const s = Array.from(document.scripts).find(x => x.textContent && x.textContent.includes('sen-ipc.local/?token='));
-                const m = s && s.textContent.match(/token=([a-f0-9]+)/i);
-                return m ? m[1] : '';
-            }})();
+            // Script message handler: works under any CSP and needs no iframe.
             const sendIpc = (obj) => {{
-                try {{
-                    let f = document.getElementById('__sen_af_ipc');
-                    if (!f) {{
-                        f = document.createElement('iframe');
-                        f.id = '__sen_af_ipc';
-                        f.style.display = 'none';
-                        (document.body || document.documentElement).appendChild(f);
-                    }}
-                    f.src = 'https://sen-ipc.local/?token=' + encodeURIComponent(ipcToken) + '&msg=' + encodeURIComponent(JSON.stringify(obj));
-                }} catch {{}}
+                try {{ window.webkit.messageHandlers.sen.postMessage(JSON.stringify(obj)).catch?.(() => {{}}); }} catch {{}}
             }};
 
             const pw = Array.from(document.querySelectorAll('input[type="password"]')).find(e => e.offsetParent !== null);
@@ -102,8 +89,9 @@ pub fn build_popup_script(url: &str, passphrase: Option<&str>) -> Option<String>
             host.style.left = Math.max(8, Math.min(window.innerWidth - 310, rect.left)) + 'px';
 
             const shadow = host.attachShadow({{ mode: 'open' }});
-            const style = document.createElement('style');
-            style.textContent = `
+            // Constructable stylesheet: an inline <style> would be refused by style-src CSP.
+            const style = new CSSStyleSheet();
+            style.replaceSync(`
                 .box {{
                     width: 296px;
                     background: #1f1f23;
@@ -166,8 +154,8 @@ pub fn build_popup_script(url: &str, passphrase: Option<&str>) -> Option<String>
                     font-size: 11px; font-weight: 600; padding: 0;
                 }}
                 .link:hover {{ text-decoration: underline; }}
-            `;
-            shadow.appendChild(style);
+            `);
+            shadow.adoptedStyleSheets = [style];
 
             const box = document.createElement('div');
             box.className = 'box';

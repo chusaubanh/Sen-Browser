@@ -5,6 +5,7 @@ mod downloads;
 mod features;
 mod agent_ui;
 mod single_instance;
+mod input_gate;
 #[path = "ui/file_dialog.rs"]
 mod file_dialog;
 
@@ -34,7 +35,7 @@ use tao::{
 use webkit_ffi::{
     api, apply_view_placements, focus_hwnd, from_wk_url, to_wk_string, ViewPlacement,
     WKClientBase, WKContextRef, WKFramePolicyListenerRef, WKNavigationActionRef,
-    WKPageNavigationClientV0, WKPageConfigurationRef, WKPageRef, WKPageUIClientV6, WKTypeRef, WKViewRef, WKWebsiteDataStoreRef,
+    WKPageNavigationClientV0, WKPageConfigurationRef, WKPageRef, WKPageUIClientV6, WKScriptMessageRef, WKTypeRef, WKUserContentControllerRef, WKViewRef, WKWebsiteDataStoreRef,
     K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
 };
 use windows_sys::Win32::Foundation::{HWND, RECT};
@@ -237,6 +238,9 @@ struct ViewClient {
     id: u64,
     /// True while the page presents the Safari-on-macOS UA (Google sign-in hosts).
     safari_ua: Cell<bool>,
+    /// Filled in once the view exists; the script-message callback needs both.
+    page: Cell<WKPageRef>,
+    hwnd: Cell<HWND>,
     scope: usize,
     role: ViewRole,
     token: String,
@@ -277,6 +281,7 @@ struct WebKitViewHandle {
     loading_cover: Option<LoadingCover>,
     _nav_client: Box<WKPageNavigationClientV0>,
     _ui_client: Option<Box<WKPageUIClientV6>>,
+    ucc: WKUserContentControllerRef,
     client: Box<ViewClient>,
 }
 
@@ -297,6 +302,13 @@ impl Drop for WebKitViewHandle {
     fn drop(&mut self) {
         downloads::unregister(self.page);
         self.loading_cover = None;
+        if !self.ucc.is_null() {
+            // The callback context points into `client`; stop late messages before it is freed.
+            unsafe {
+                (api().wk_user_content_controller_remove_all_message_handlers)(self.ucc);
+                (api().wk_release)(self.ucc);
+            }
+        }
         if !self.view.is_null() {
             unsafe {
                 use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyWindow, IsWindow};
@@ -647,6 +659,57 @@ unsafe extern "C" fn on_decide_policy(
     }
 }
 
+/// Parse one page message, apply the role whitelist and forward it to the event loop.
+/// Messages that need a user gesture must be backed by a real native input on this view.
+unsafe fn dispatch_ipc(client: &ViewClient, page: WKPageRef, raw: &str) {
+    let Ok(message) = serde_json::from_str::<IpcMessage>(raw) else { return };
+    let allowed = client.role.allows(&message, false)
+        || (client.role.allows(&message, true) && input_gate::take_for_view(client.hwnd.get()));
+    if !allowed {
+        if perf() {
+            eprintln!("[perf {}ms] ipc rejected (no real input) view={} {:.60}", uptime_ms(), client.id, format!("{message:?}"));
+        }
+        return;
+    }
+    let page_url = if matches!(&message, IpcMessage::PageMeta { .. }) {
+        active_page_url(page)
+    } else {
+        String::new()
+    };
+    if let Some(proxy) = EVENT_PROXY.get() {
+        let _ = proxy.send_event(UserEvent::Ipc { view_id: client.id, message, page_url });
+    }
+}
+
+/// `window.webkit.messageHandlers.sen.postMessage(json)` from a web page (WKScriptMessageHandlerCallback).
+/// `context` is the sending view's own ViewClient: every view has its own user content controller.
+unsafe extern "C" fn on_script_message(message: WKScriptMessageRef, reply: WKTypeRef, context: *const std::ffi::c_void) {
+    let client = &*context.cast::<ViewClient>();
+    let a = api();
+    // Settle the page's promise so WebKit does not hold the reply open.
+    let done = to_wk_string("");
+    (a.wk_completion_listener_complete)(reply, done);
+    (a.wk_release)(done);
+
+    // Our script only runs in the main frame, so anything else is a foreign frame calling the handler.
+    let frame = (a.wk_script_message_get_frame_info)(message);
+    let main_frame = match (frame.is_null(), a.wk_frame_info_get_is_main_frame) {
+        (false, Some(is_main)) => is_main(frame),
+        _ => false,
+    };
+    if !main_frame || client.role.is_internal() {
+        return;
+    }
+    let body = (a.wk_script_message_get_body)(message);
+    if body.is_null() || (a.wk_get_type_id)(body) != (a.wk_string_get_type_id)() {
+        return;
+    }
+    let raw = webkit_ffi::from_wk_string(body);
+    if raw.len() <= 16 * 1024 {
+        dispatch_ipc(client, client.page.get(), &raw);
+    }
+}
+
 unsafe fn decide_policy(
     page: WKPageRef,
     navigation_action: WKNavigationActionRef,
@@ -666,9 +729,12 @@ unsafe fn decide_policy(
             (api().wk_release)(req);
 
             if let Some(query) = url_str.strip_prefix("https://sen-ipc.local/?") {
-                let user_gesture = client.role == ViewRole::Web
-                    && (api().wk_navigation_action_has_unconsumed_user_gesture)(navigation_action);
                 (api().wk_frame_policy_listener_ignore)(listener);
+                // Web pages use the script message handler plus native input evidence; the iframe route
+                // is only for our own sen:// pages, which prove themselves with the per-view token.
+                if !client.role.is_internal() {
+                    return;
+                }
                 let mut raw = None;
                 let mut token = None;
                 for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
@@ -678,21 +744,11 @@ unsafe fn decide_policy(
                         _ => {}
                     }
                 }
-                if client.role.is_internal() && token.as_deref() != Some(client.token.as_str()) {
+                if token.as_deref() != Some(client.token.as_str()) {
                     return;
                 }
-                let Some(message) = raw.and_then(|raw| serde_json::from_str(&raw).ok()) else {
-                    return;
-                };
-                if client.role.allows(&message, user_gesture) {
-                    let page_url = if matches!(&message, IpcMessage::PageMeta { .. }) {
-                        active_page_url(page)
-                    } else {
-                        String::new()
-                    };
-                    if let Some(proxy) = EVENT_PROXY.get() {
-                        let _ = proxy.send_event(UserEvent::Ipc { view_id: client.id, message, page_url });
-                    }
+                if let Some(raw) = raw {
+                    dispatch_ipc(client, page, &raw);
                 }
                 return;
             }
@@ -1043,45 +1099,57 @@ fn create_webkit_view(
         let client = Box::new(ViewClient {
             id: NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed),
             safari_ua: Cell::new(false),
+            page: Cell::new(std::ptr::null()),
+            hwnd: Cell::new(std::ptr::null_mut()),
             scope: store as usize,
             role,
             token: role.is_internal().then(|| format!("{:032x}", rand::random::<u128>())).unwrap_or_default(),
         });
-        let (cfg, ucc, prefs) = if related.is_null() {
+        let owned = related.is_null();
+        let (cfg, prefs) = if owned {
             let cfg = (a.wk_page_configuration_create)();
             (a.wk_page_configuration_set_context)(cfg, shared_ctx);
             if !store.is_null() {
                 (a.wk_page_configuration_set_website_data_store)(cfg, store);
             }
             (a.wk_page_configuration_set_background_cpu_limit)(cfg, bg_cpu_limit);
-
             let prefs = (a.wk_preferences_create)();
             (a.wk_page_configuration_set_preferences)(cfg, prefs);
-
-            let ucc = (a.wk_user_content_controller_create)();
-            if let Some(script_src) = init_script {
-                let wk_src = to_wk_string(&script_src.replace(IPC_TOKEN_PLACEHOLDER, &client.token));
-                let user_script = (a.wk_user_script_create_with_source)(
-                    wk_src,
-                    K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
-                    true,
-                );
-                (a.wk_user_content_controller_add_user_script)(ucc, user_script);
-                (a.wk_release)(user_script);
-                (a.wk_release)(wk_src);
-            }
-            (a.wk_page_configuration_set_user_content_controller)(cfg, ucc);
-            (cfg, ucc, prefs)
+            (cfg, prefs)
         } else {
-            // Borrowed from the opener: same data store, scripts and opener link.
-            (related, std::ptr::null(), std::ptr::null())
+            // Borrowed from the opener: same data store and opener link.
+            (related, std::ptr::null())
         };
+
+        // Always a controller of its own, so the message handler context identifies this view.
+        let ucc = (a.wk_user_content_controller_create)();
+        if let Some(script_src) = init_script {
+            let wk_src = to_wk_string(&script_src.replace(IPC_TOKEN_PLACEHOLDER, &client.token));
+            let user_script = (a.wk_user_script_create_with_source)(
+                wk_src,
+                K_WK_USER_SCRIPT_INJECTION_TIME_AT_DOCUMENT_START,
+                true,
+            );
+            (a.wk_user_content_controller_add_user_script)(ucc, user_script);
+            (a.wk_release)(user_script);
+            (a.wk_release)(wk_src);
+        }
+        if !role.is_internal() {
+            let name = to_wk_string("sen");
+            (a.wk_user_content_controller_add_script_message_handler)(
+                ucc, name, on_script_message, (&*client as *const ViewClient).cast(),
+            );
+            (a.wk_release)(name);
+        }
+        (a.wk_page_configuration_set_user_content_controller)(cfg, ucc);
 
         let view = (a.wk_view_create)(bounds, cfg, parent_hwnd);
         // Without this WebKit never treats the view as in a window, so media (YouTube video) cannot start loading.
         (a.wk_view_set_is_in_window)(view, true);
         let page = (a.wk_view_get_page)(view);
         let hwnd = (a.wk_view_get_window)(view);
+        client.page.set(page);
+        client.hwnd.set(hwnd);
 
         let nav_client = Box::new(WKPageNavigationClientV0 {
             base: WKClientBase {
@@ -1101,8 +1169,7 @@ fn create_webkit_view(
             ui
         });
 
-        if !ucc.is_null() {
-            (a.wk_release)(ucc);
+        if owned {
             (a.wk_release)(prefs);
             (a.wk_release)(cfg);
         }
@@ -1124,6 +1191,7 @@ fn create_webkit_view(
             loading_cover: None,
             _nav_client: nav_client,
             _ui_client: ui_client,
+            ucc,
             client,
         }
     }
@@ -1143,7 +1211,7 @@ unsafe extern "C" fn on_create_new_page(
         return std::ptr::null();
     }
     let offscreen = RECT { left: -800, top: 0, right: 0, bottom: 600 };
-    let view = create_webkit_view(hwnd, std::ptr::null(), opener.scope as WKWebsiteDataStoreRef, offscreen, None, ViewRole::Web, 0.0, configuration);
+    let view = create_webkit_view(hwnd, std::ptr::null(), opener.scope as WKWebsiteDataStoreRef, offscreen, Some(adblock::TAB_INIT_SCRIPT), ViewRole::Web, 0.0, configuration);
     let page = view.page;
     POPUP_VIEWS.with(|list| list.borrow_mut().push((opener.id, view)));
     if let Some(proxy) = EVENT_PROXY.get() {
@@ -2053,6 +2121,7 @@ fn main() {
     ublock::start();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    input_gate::install();
     let _ = EVENT_PROXY.set(proxy.clone());
 
     let loaded_settings = BrowserSettings::load();
